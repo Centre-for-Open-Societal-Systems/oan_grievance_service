@@ -165,6 +165,30 @@ ALLOWED_TEMPLATE_PLACEHOLDERS: dict[str, dict[str, str]] = {
 		"description": "Explanation provided upon case closure",
 		"example": "Resolved following input delivery",
 	},
+	"external_referral_office": {
+		"name": "external_referral_office",
+		"label": "Referred To",
+		"description": "The outside office the case was referred to",
+		"example": "Input regulator",
+	},
+	"field_visit_date": {
+		"name": "field_visit_date",
+		"label": "Field Visit Date",
+		"description": "Date of the planned field visit",
+		"example": "2026-12-05",
+	},
+	"field_visit_place": {
+		"name": "field_visit_place",
+		"label": "Field Visit Place",
+		"description": "Where the field visit will take place",
+		"example": "Kebele 01 farmers' training centre",
+	},
+	"field_visit_evidence": {
+		"name": "field_visit_evidence",
+		"label": "Evidence To Bring",
+		"description": "What the submitter is asked to bring to the field visit",
+		"example": "Purchase receipt and land certificate",
+	},
 }
 
 
@@ -174,6 +198,7 @@ PLACEHOLDER_EXPRESSIONS = {
 	"assigned_to": "frappe.db.get_value('User', doc.assigned_to, 'full_name')",
 	"response_days": "frappe.utils.date_diff(doc.state_deadline, frappe.utils.today())",
 	"sla_due_date": "frappe.utils.format_datetime(doc.sla_due_date, 'yyyy-MM-dd HH:mm')",
+	"field_visit_date": "frappe.utils.formatdate(doc.field_visit_date, 'yyyy-MM-dd')",
 }
 
 
@@ -697,12 +722,14 @@ def _has_address(recipient, grievance, channel) -> bool:
 	return True
 
 
-def queue(grievance, event_code, recipient_override=None, dispatch_now=True):
+def queue(grievance, event_code, recipient_override=None, dispatch_now=True, include_submitter=True):
 	"""Write a Grievance Notification Log row for an event.
 
 	Returns the log rows created, which is an empty list when every matching
 	Notification is disabled, fails its condition, or has already been sent for this
 	grievance. `dispatch_now=False` leaves the rows to the sweep, which paces a large batch.
+	`include_submitter=False` leaves out the event's templates for the submitter, for an event
+	that did not happen as far as they are concerned (a breach with nobody above to take it).
 	"""
 	rows = []
 	guest_link = event_code in C.GUEST_ACCESS_EVENTS
@@ -734,18 +761,22 @@ def queue(grievance, event_code, recipient_override=None, dispatch_now=True):
 			or RECIPIENT_SUBMITTER
 		)
 		role_level = notification.get("grievance_role_level")
+		to_submitter = recipient_role == RECIPIENT_SUBMITTER
+		if to_submitter and not include_submitter:
+			continue
+		# An override names the officer for every officer-facing template of the event (the one a
+		# case is escalated or reassigned to). A template for the submitter still goes to the
+		# submitter: the reopen's officer notice and its N8 SMS are one event.
 		recipient = resolve_recipient(
 			grievance,
 			recipient_role,
 			role_level=role_level,
-			override=recipient_override,
+			override=None if to_submitter else recipient_override,
 		)
 		if not recipient:
 			continue
 
 		sensitive = bool(grievance.get("is_sensitive"))
-		# An override names an officer whatever the template's recipient says (escalation).
-		to_submitter = recipient_role == RECIPIENT_SUBMITTER and not recipient_override
 		if sensitive and not to_submitter and _is_kebele_level_user(recipient):
 			# A sensitive case is never mentioned to a Kebele-level officer.
 			continue

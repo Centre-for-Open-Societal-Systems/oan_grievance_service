@@ -13,8 +13,9 @@ The comparison is the "Option A" score of GRIEVANCE_SIMILARITY_ALGORITHMS.md, ph
 The description is a cosine over character n-grams of the normalised text. Only one
 submitter's tickets are ever compared (a handful, not millions), so there is no index and
 no IDF weighting: the pool is too small for inverse document frequency to mean anything.
-Category and type are weights, not filters, because submitters sometimes pick the wrong
-one. The weights and thresholds are starting points an administrator tunes in Grievance
+Only tickets of the same category and sub-type, filed in the last FLAG_WINDOW_DAYS, are
+compared (`comparable`): another sub-type, or another category, is another grievance. Within
+those the text decides; category and type still add their weights to the score. The weights and thresholds are starting points an administrator tunes in Grievance
 Settings from measurements on labelled pairs; the defaults live here until they are set.
 """
 
@@ -75,6 +76,9 @@ MAX_FLAGS = 3
 # so they are only flagged afterwards, for an officer.
 PROMPT_WINDOW_HOURS = 24
 INTERACTIVE_CHANNELS = ("Web Portal",)
+# An officer is asked about a repeat only of a ticket the farmer filed this recently. An older
+# ticket of the same kind is likelier a new occurrence (another season's late seed) than a repeat.
+FLAG_WINDOW_DAYS = 30
 
 
 def prompt_enabled():
@@ -237,11 +241,32 @@ def candidates_for(grievance, since=None):
 	)
 
 
+def comparable(grievance, other) -> bool:
+	"""Whether two tickets could be one grievance: the same category, and the same sub-type.
+
+	A farmer who files a second sub-type of a category (late seed, then fertilizer price), or the
+	same words under another category, has a second grievance, however alike the two texts read.
+	A ticket with no sub-type yet compares with any of its category. An officer who finds a real
+	repeat filed under the wrong category or sub-type still confirms it by naming the main ticket
+	(`confirm`).
+	"""
+	if grievance.get("service_category") != other.get("service_category"):
+		return False
+	mine, theirs = grievance.get("grievance_type"), other.get("grievance_type")
+	return not (mine and theirs and mine != theirs)
+
+
 def matches_for(grievance, since=None):
-	"""[(score, earlier ticket)] at or above the threshold, best first; the older wins a tie."""
+	"""[(score, earlier ticket)] at or above the threshold, best first; the older wins a tie.
+
+	Only `comparable` tickets filed in the last FLAG_WINDOW_DAYS (or since `since`) are scored.
+	"""
 	config = tuning()
+	since = since or add_to_date(now_datetime(), days=-FLAG_WINDOW_DAYS)
 	matches = []
 	for other in candidates_for(grievance, since):
+		if not comparable(grievance, other):
+			continue
 		value = score(grievance, other, config)
 		if value >= config.threshold:
 			matches.append((value, other))
@@ -303,9 +328,17 @@ def enqueue_flagging(grievance_name: str) -> None:
 
 
 def flag_grievance_job(grievance_name: str) -> None:
+	"""Flag a filed ticket, then make sure the flag left it with a desk.
+
+	A flag only asks an officer to look; the case is assigned and worked meanwhile. Routing has its
+	own job, but a ticket the flag finds still Submitted with nobody on it is routed here too, so a
+	flag can never leave a farmer's case waiting.
+	"""
 	if not frappe.db.exists("Grievance", grievance_name):
 		return
-	flag_without_failing(frappe.get_doc("Grievance", grievance_name))
+	grievance = frappe.get_doc("Grievance", grievance_name)
+	if flag_without_failing(grievance):
+		route_if_waiting(grievance)
 
 
 def flag_without_failing(grievance):
@@ -479,7 +512,27 @@ def confirm(grievance, main_name=None, note=None):
 
 
 def dismiss(grievance, note=None):
-	"""An officer rules the flag is wrong. The ticket carries on as a normal one."""
+	"""An officer rules the flag is wrong. The ticket carries on as a normal one.
+
+	A ticket still waiting for a desk (Submitted, nobody assigned) is routed now, as a new filing
+	is, so the ruling never leaves it unassigned (`route_if_waiting`).
+	"""
+	entry = _dismiss_reviews(grievance, note)
+	route_if_waiting(grievance)
+	return entry
+
+
+def route_if_waiting(grievance):
+	"""Route a ticket that is still Submitted with nobody on it. Returns the desk, or None."""
+	from oan_grievance_service.services import routing
+
+	grievance.reload()
+	if grievance.workflow_state != C.STATE_SUBMITTED or grievance.assigned_to:
+		return None
+	return routing.apply_routing(grievance)
+
+
+def _dismiss_reviews(grievance, note=None):
 	assert_not_duplicate(grievance)
 	pending = pending_reviews(grievance.name)
 	if not pending:

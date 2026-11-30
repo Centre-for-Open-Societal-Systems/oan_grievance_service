@@ -5,11 +5,12 @@ Every entry point is whitelisted, validates its own input, and routes through th
 service layer so the audit trail and notifications cannot be bypassed.
 """
 
+from datetime import date
 from typing import Literal
 
 import frappe
 from frappe import N_, _
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import add_days, get_datetime, getdate, now_datetime, today
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
 	PageParams,
@@ -41,6 +42,8 @@ from oan_grievance_service.api.v1._case_view import (
 )
 from oan_grievance_service.api.v1._options import (
 	active_channels,
+	case_status,
+	currently_escalated,
 	expand_status_filter,
 	get_department_officers,
 	get_departments,
@@ -52,6 +55,7 @@ from oan_grievance_service.api.v1._options import (
 )
 from oan_grievance_service.api.v1._schemas import (
 	INTERNAL_NOTE_MAX,
+	REJECTION_COMMENT_MIN,
 	ActionTaken,
 	Body,
 	DecisionRequest,
@@ -300,6 +304,28 @@ class ReassignGrievanceRequest(BaseModel):
 		if self.target_officer and not (self.target_department or self.target_category):
 			raise ValueError("Specify target_department or target_category when naming target_officer.")
 		return self
+
+
+class ExternalReferralRequest(BaseModel):
+	model_config = {"extra": "allow"}
+
+	ticket_number: str | None = None
+	office: Text | None = Field(
+		None,
+		max_length=140,
+		description="The outside office. Defaults to the external referral the grievance type names",
+	)
+	reference: Text | None = Field(None, max_length=140, description="That office's reference, if any")
+	note: Text | None = Field(None, max_length=1000, description="Shown to the submitter on the timeline")
+
+
+class FieldVisitRequest(BaseModel):
+	model_config = {"extra": "allow"}
+
+	ticket_number: str | None = None
+	visit_date: date = Field(..., description="At least one day ahead (Routing Matrix N3)")
+	place: Text = Field(..., min_length=1, max_length=140)
+	evidence: Text | None = Field(None, max_length=500, description="What the submitter should bring")
 
 
 class DeferSLARequest(BaseModel):
@@ -687,6 +713,8 @@ def list_grievances(
 		"contact_email",
 		"is_anonymous",
 		"administrative_area",
+		# Read by `officer_may_act` to place the case on an officer's desk; not returned.
+		"area_lft",
 		"service_category",
 		"grievance_type",
 		"description",
@@ -754,7 +782,8 @@ def list_grievances(
 	officer_may_act = permissions.officer_write_check() if is_staff else None
 	flagged = _flagged_duplicates(items) if is_staff else {}
 	for item in items:
-		item["escalated"] = bool(item.get("escalated"))
+		item["was_escalated"] = bool(item.get("escalated"))
+		item["escalated"] = currently_escalated(item)
 		item["possible_duplicate_of"] = flagged.get(item["name"])
 		item["duplicate_of"] = tn.display(item["duplicate_of"]) if item.get("duplicate_of") else None
 		deadline = sla.deadline_view(item, timer_cache)
@@ -767,6 +796,7 @@ def list_grievances(
 			item["can_act"] = deadline["awaiting"] == "officer" and officer_may_act(item)
 		else:
 			item["can_act"] = deadline["awaiting"] == "submitter"
+		item.pop("area_lft", None)
 		held = sla.pause_view(item, timer_cache)
 		item.pop("on_hold_since", None)
 		item["auto_close_at"] = held["auto_close_at"]
@@ -786,7 +816,7 @@ def list_grievances(
 			item["submitter_name"] = _("Anonymous Submitter")
 
 		item["is_anonymous"] = bool(item.get("is_anonymous"))
-		item["status"] = public_status(item.get("status"))
+		item["status"] = case_status(item)
 		sensitive = bool(item.get("is_sensitive"))
 		shown = _classification_view(item, is_staff)
 		for fieldname in ("is_sensitive", "handling_class", "priority"):
@@ -867,6 +897,29 @@ ACTIONS_REQUIRING_REASON = {
 ACTIONS_REQUIRING_RATING = {"Close Case"}
 
 
+def _check_rejection_length(reason, action_taken=None, resolution_summary=None):
+	"""A rejection explains itself in at least REJECTION_COMMENT_MIN characters (UC-VAL-059).
+
+	Sent in two parts, each part must reach it; sent as one text, the text must. A rejection
+	ends the case, so a one-word reason is not enough for the submitter.
+	"""
+	parts = (
+		[(_("Action taken"), action_taken), (_("Resolution summary"), resolution_summary)]
+		if action_taken is not None or resolution_summary is not None
+		else [(_("Reason"), reason)]
+	)
+	for label, text in parts:
+		length = len((text or "").strip())
+		if length < REJECTION_COMMENT_MIN:
+			frappe.throw(
+				_("{0} must be at least {1} characters (currently {2}).").format(
+					label, REJECTION_COMMENT_MIN, length
+				),
+				frappe.ValidationError,
+				title=_("Reason Too Short"),
+			)
+
+
 def _get_available_actions_for_user(doc):
 	"""List actions available to the current user on this grievance with localized labels."""
 	if not permissions.has_grievance_permission(doc, "write"):
@@ -881,6 +934,8 @@ def _get_available_actions_for_user(doc):
 		if act == "Reject" and not is_staff:
 			continue
 		if act in ("Assign", duplicates.ACTION_CONFIRM):
+			continue
+		if act == "Reopen" and sla.reopen_window_closed(doc):
 			continue
 		result.append(
 			{
@@ -913,6 +968,15 @@ def _assignee_name(doc):
 	return _officer_names([doc.assigned_to]).get(doc.assigned_to)
 
 
+def _assignee_level(doc) -> dict:
+	"""{level, level_name}: the rung the assigned officer holds on the case (`sla.rung_on_case`)."""
+	level = sla.rung_on_case(doc.assigned_to, doc) if doc.assigned_to else None
+	return {
+		"level": level,
+		"level_name": frappe.db.get_value("Grievance Role Level", level, "level_name") if level else None,
+	}
+
+
 def _possible_duplicate(doc):
 	"""What an officer needs to rule on a flag: the best match and how it compares.
 
@@ -934,7 +998,7 @@ def _possible_duplicate(doc):
 	if permissions.has_grievance_permission(main, "read"):
 		view.update(
 			{
-				"status": public_status(main.status),
+				"status": case_status(main),
 				"service_category": main.service_category,
 				"grievance_type": main.grievance_type,
 				"description": main.description,
@@ -974,8 +1038,9 @@ def _current_state(doc, extra=None, as_submitter=False):
 	user = frappe.session.user
 	is_staff = permissions.is_staff(user) and not as_submitter
 	state = {
-		"status": public_status(doc.status),
-		"escalated": bool(doc.escalated),
+		"status": case_status(doc),
+		"escalated": currently_escalated(doc),
+		"was_escalated": bool(doc.escalated),
 		"assigned_to": doc.assigned_to if is_staff else None,
 		"assigned_to_name": _assignee_name(doc) if is_staff else None,
 		"department": doc.assigned_dept if is_staff or not doc.is_sensitive else None,
@@ -1125,7 +1190,7 @@ def submit(**kwargs):
 	return success_response(
 		data={
 			"ticket_number": tn.display(doc.ticket_number),
-			"status": public_status(doc.status),
+			"status": case_status(doc),
 			"workflow_state": doc.workflow_state,
 			"client_submission_uuid": doc.client_submission_uuid,
 			**sensitive_receipt,
@@ -1264,6 +1329,16 @@ def action(
 			frappe.ValidationError,
 			title=_("Reason Required"),
 		)
+	if matching_action == "Reject":
+		_check_rejection_length(reason, action_taken, resolution_summary)
+	if matching_action == "Reopen" and sla.reopen_window_closed(doc):
+		frappe.throw(
+			_("The window to reopen this grievance ended on {0}.").format(
+				frappe.utils.format_datetime(sla.reopen_deadline(doc), "yyyy-MM-dd")
+			),
+			frappe.ValidationError,
+			title=_("Reopen Window Closed"),
+		)
 
 	# Files are checked before the move so a bad one refuses the whole request.
 	from oan_grievance_service.api.v1.attachment import prepare_uploads, store_uploads
@@ -1366,7 +1441,7 @@ def action(
 	return success_response(
 		data={
 			"ticket_number": tn.display(doc.ticket_number),
-			"status": public_status(doc.status),
+			"status": case_status(doc),
 			"action": matching_action,
 			"attachments": attachments,
 			"current_state": current_state,
@@ -1547,7 +1622,9 @@ def timeline(
 			"name": doc.name,
 			"ticket_number": summary["ticket_number"],
 			"status": summary["status"],
-			"escalated": bool(doc.escalated),
+			# Still in escalation; `was_escalated` keeps that it ever was.
+			"escalated": currently_escalated(doc),
+			"was_escalated": bool(doc.escalated),
 			"description": summary["description"],
 			"desired_outcome": summary["desired_outcome"],
 			"service_category": summary["service_category"],
@@ -1586,9 +1663,26 @@ def timeline(
 				"department": doc.assigned_dept if is_staff or not doc.is_sensitive else None,
 				"assigned_to": doc.assigned_to if is_staff else None,
 				"assigned_to_name": _assignee_name(doc),
+				# The rung the case sits on: its assignee's on a desk covering it. Staff only.
+				**(_assignee_level(doc) if is_staff else {"level": None, "level_name": None}),
 				"routed_automatically": bool(doc.routed_automatically),
 				"active_reassignment_request": active_reassignment_request if is_staff else None,
 			},
+			# The outside office the case was referred to, and a planned field visit (staging fix B11).
+			"referral": {
+				"office": doc.external_referral_office,
+				"reference": doc.external_referral_reference,
+				"referred_at": to_tz_aware_iso(doc.referred_externally_at),
+			}
+			if doc.get("external_referral_office")
+			else None,
+			"field_visit": {
+				"date": str(doc.field_visit_date),
+				"place": doc.field_visit_place,
+				"evidence": doc.field_visit_evidence,
+			}
+			if doc.get("field_visit_date")
+			else None,
 			"available_actions": _get_available_actions_for_user(doc),
 			"can_request_more_info": contact["can_request_more_info"],
 			# Opening a case is this call, so it carries the duplicate flag an officer rules on
@@ -1707,7 +1801,7 @@ def message(
 			"is_internal": bool(entry.is_internal),
 			"author_type": "officer" if is_staff else "submitter",
 			"created_on": to_tz_aware_iso(entry.created_on),
-			"status": public_status(doc.status),
+			"status": case_status(doc),
 			"attachments": attachments,
 			"current_state": _current_state(doc),
 			"timeline_event": _timeline_event_with(entry, doc, attachments),
@@ -1742,7 +1836,7 @@ def _change_response(doc, req, applied_message, pending_message, **extra):
 	return success_response(
 		data={
 			"ticket_number": tn.display(doc.ticket_number),
-			"status": public_status(doc.status),
+			"status": case_status(doc),
 			"change_request": serialize(req),
 			"current_state": current_state,
 			"timeline_event": _format_timeline_event(timeline_entry, doc) if timeline_entry else None,
@@ -1801,6 +1895,138 @@ def reassign(
 			"grievance_type",
 			"sla_due_date",
 		),
+	)
+
+
+def _load_open_for_officer(ticket_number):
+	"""The case, for an officer who may act on it, while it is still open (not decided)."""
+	doc = _load(ticket_number, ptype="write")
+	if sla.sla_category_of(doc.workflow_state) == sla.STOPPED:
+		frappe.throw(
+			_("This grievance is already {0}.").format(_(doc.workflow_state)),
+			frappe.ValidationError,
+			title=_("Action Not Permitted"),
+		)
+	return doc
+
+
+def _record_case_event(doc, changes, body, event):
+	"""Store `changes` on the case, tell the submitter on the timeline, and send `event`."""
+	from oan_grievance_service.services import audit, notifications
+
+	audit.record_version(doc, changes)
+	doc.db_set(changes, update_modified=True)
+	GrievanceTimeline.record(
+		grievance=doc.name,
+		entry_type="status_change",
+		is_internal=False,
+		body=body,
+		author_user=frappe.session.user,
+		author_type="officer",
+	)
+	notifications.queue(doc, event)
+	doc.reload()
+	frappe.publish_realtime(
+		"timeline_updated",
+		{"grievance": doc.name, "ticket_number": doc.ticket_number},
+		room=f"doc:Grievance:{doc.name}",
+		after_commit=True,
+	)
+
+
+@route(
+	"/<ticket_number>/referral",
+	methods=("POST",),
+	summary="Refer a grievance to an outside office",
+	tier="officer-core",
+)
+@validate_request(ExternalReferralRequest)
+@handle_api_errors
+@require_role(STAFF_ROLES)
+def external_referral(
+	ticket_number: str,
+	office: str | None = None,
+	reference: str | None = None,
+	note: str | None = None,
+	**kwargs,
+):
+	"""Record that the case was referred to an office outside the grievance service.
+
+	Routing Matrix External Referral (Input regulator, Court, Lender, Roads office and so on) and
+	path J8: the case stays open and with its officer, who follows it up until that office replies;
+	the submitter is told where it went (timeline and SMS). `office` defaults to the referral the
+	grievance type names. A later referral replaces the earlier one on the case; both stay on the
+	timeline.
+	"""
+	doc = _load_open_for_officer(ticket_number)
+	office = (office or "").strip() or (
+		frappe.db.get_value("Grievance Type", doc.grievance_type, "external_referral")
+		if doc.grievance_type
+		else None
+	)
+	if not office:
+		frappe.throw(
+			_("Name the office the grievance is referred to; its type names none."),
+			frappe.ValidationError,
+			title=_("Office Required"),
+		)
+	body = _("Referred to {0}.").format(office)
+	if reference:
+		body += " " + _("Their reference: {0}.").format(reference)
+	if note:
+		body += " " + note
+	_record_case_event(
+		doc,
+		{
+			"external_referral_office": office,
+			"external_referral_reference": reference or None,
+			"referred_externally_at": now_datetime(),
+		},
+		body,
+		C.EVENT_REFERRED_EXTERNALLY,
+	)
+	return success_response(
+		data={"ticket_number": tn.display(doc.ticket_number), "current_state": _current_state(doc)},
+		message=_("Referral recorded"),
+	)
+
+
+@route(
+	"/<ticket_number>/field-visit",
+	methods=("POST",),
+	summary="Plan a field visit and tell the submitter",
+	tier="officer-core",
+)
+@validate_request(FieldVisitRequest)
+@handle_api_errors
+@require_role(STAFF_ROLES)
+def field_visit(ticket_number: str, visit_date: str, place: str, evidence: str | None = None, **kwargs):
+	"""Record a planned field visit and tell the submitter the date, place and evidence (N3).
+
+	The visit must be at least one day ahead, so the message reaches the submitter in time. A
+	sensitive case's submitter gets only the reference and PIN by SMS; the details are on the
+	timeline they open with it. Planning again replaces the visit on the case.
+	"""
+	doc = _load_open_for_officer(ticket_number)
+	when = getdate(visit_date)
+	if when < getdate(add_days(today(), 1)):
+		frappe.throw(
+			_("Plan the field visit at least one day ahead."),
+			frappe.ValidationError,
+			title=_("Visit Too Soon"),
+		)
+	body = _("Field visit planned on {0} at {1}.").format(when.isoformat(), place)
+	if evidence:
+		body += " " + _("Please bring: {0}.").format(evidence)
+	_record_case_event(
+		doc,
+		{"field_visit_date": when, "field_visit_place": place, "field_visit_evidence": evidence or None},
+		body,
+		C.EVENT_FIELD_VISIT_PLANNED,
+	)
+	return success_response(
+		data={"ticket_number": tn.display(doc.ticket_number), "current_state": _current_state(doc)},
+		message=_("Field visit planned"),
 	)
 
 
@@ -1931,7 +2157,7 @@ def confirm_duplicate(ticket_number: str, main_ticket: str | None = None, note: 
 	return success_response(
 		data={
 			"ticket_number": tn.display(doc.ticket_number),
-			"status": public_status(doc.status),
+			"status": case_status(doc),
 			"duplicate_of": tn.display(doc.duplicate_of),
 			"current_state": _current_state(doc),
 			"timeline_event": _timeline_event_with(entry, doc, []),
@@ -1956,7 +2182,7 @@ def dismiss_duplicate(ticket_number: str, note: str | None = None, **kwargs):
 	return success_response(
 		data={
 			"ticket_number": tn.display(doc.ticket_number),
-			"status": public_status(doc.status),
+			"status": case_status(doc),
 			"current_state": _current_state(doc),
 			"timeline_event": _timeline_event_with(entry, doc, []),
 		},

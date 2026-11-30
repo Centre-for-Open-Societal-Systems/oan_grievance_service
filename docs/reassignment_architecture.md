@@ -152,11 +152,16 @@ flowchart TD
 
 Reassignment affects resolution timelines depending on whether the service classification changes:
 
-| Reassignment Scenario                         | SLA Due Date Impact           | SLA Elapsed Clock | Escalation Status             |
-| :-------------------------------------------- | :---------------------------- | :---------------- | :---------------------------- |
-| **Intra-Department Handoff** (Same Category)  | Preserved                     | Preserved         | Preserved                     |
-| **Cross-Department Transfer** (Same Category) | Preserved                     | Preserved         | Preserved                     |
-| **Category Reclassification** (Any Transfer)  | **Recalculated from Scratch** | **Reset to Zero** | **Cleared (`escalated = 0`)** |
+| Reassignment Scenario                         | SLA Due Date Impact             | SLA Elapsed Clock | Escalation Status             |
+| :-------------------------------------------- | :------------------------------ | :---------------- | :---------------------------- |
+| **Intra-Department Handoff** (Same Category)  | Preserved                       | Preserved         | Preserved                     |
+| **Cross-Department Transfer** (Same Category) | Preserved                       | Preserved         | Preserved                     |
+| **Category Reclassification** (Any Transfer)  | **Recalculated from Scratch**   | **Reset to Zero** | **Cleared (`escalated = 0`)** |
+| **Handover to Another Level** (Same Category) | New window of that level's days | Reset to Zero     | Preserved                     |
+
+A level's days are the category's SLA rules naming that `role_level` (the Routing Matrix's SLA L1 and
+SLA L2, in working days). A level with no rule of its own keeps the case's window; see
+`sla.start_level_window`.
 
 ```mermaid
 sequenceDiagram
