@@ -153,7 +153,9 @@ class TestTheEngineMovesTheCase(WorkflowTestCase):
 		"""The engine is the only way in: a save that changes the state without a
 		transition behind it is refused by Frappe's own workflow validation."""
 		doc = self._saved()
-		doc.workflow_state = "Closed"
+		# No transition leads from Submitted to Resolved. (Submitted to Closed is the system's
+		# "Log at Intake" for the intake-only categories, so it is not a stray edit.)
+		doc.workflow_state = "Resolved"
 		with self.assertRaises(frappe.ValidationError):
 			doc.save(ignore_permissions=True)
 
