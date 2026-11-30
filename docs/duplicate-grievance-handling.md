@@ -49,7 +49,8 @@ terminal and the Grievance controller refuses every save.
 | Status    | Submitted, Assigned, Reopened, In Progress, More Info Needed, Resolved                 |
 | Window    | The prompt looks back 24 hours (`PROMPT_WINDOW_HOURS`). The officer flag has no window |
 | Pool      | The submitter's 200 most recent tickets                                                |
-| Sub-type  | Another sub-type of the same category is a new grievance and is not compared           |
+| Kind      | Same category and same sub-type only (a ticket with no sub-type matches its category)  |
+| Recency   | The officer flag compares tickets of the last 30 days (`FLAG_WINDOW_DAYS`)             |
 
 Submitted, Assigned and Reopened are candidates on purpose. A double submit is compared with a
 ticket that has barely been routed, and the specification's three statuses alone would miss it.
@@ -67,9 +68,11 @@ of 1.
 - `description` is the cosine of character 3-5-grams of the normalised text: lower-cased,
   punctuation removed, Ge'ez homophones folded (ሐ/ኀ to ሀ, ሠ to ሰ, ዐ to አ, ጸ to ፀ). Folding is applied to
   the copy used for matching only; the stored description is never changed.
-- Category and type are weights, not filters, because submitters sometimes pick the wrong category.
-  The exception is the Sub-type rule above: within one category a different sub-type is a different
-  grievance (staging test report, 26 Nov 2026).
+- Only tickets of the same kind are scored (the Kind rule above, staging fix list B2): another
+  category or sub-type is another grievance. Category and type still add their weights. An officer
+  who finds a repeat filed under the wrong category confirms it by naming the main ticket.
+- A flag never holds a case: the flagging job routes a ticket it finds still Submitted and
+  unassigned, so the case is worked while the officer reviews the flag.
 - A flag needs `score >= 0.65` (the flag threshold); `High` is `>= 0.85`, otherwise `Medium`.
 - Category plus type is 0.30, below the threshold, so matching labels alone never flag. Saving
   Grievance Settings is refused if the category weight plus the type weight reaches the flag

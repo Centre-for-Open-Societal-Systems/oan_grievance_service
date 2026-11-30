@@ -265,13 +265,39 @@ class TestDuplicateFlow(FrappeTestCase):
 		dup = self._case(description=CANAL)
 		self.assertEqual(duplicates.flag_possible_duplicates(dup), [])
 
-	def test_identical_text_under_another_category_and_type_is_flagged(self):
+	def test_identical_text_under_another_category_is_a_new_grievance(self):
+		"""Staging fix list B2: only the same farmer, category and sub-type is a possible repeat."""
+		from oan_grievance_service.tests.test_classification import a_category, a_type
+
 		self._case()
-		dup = self._case(service_category=a_service_category(), grievance_type=a_grievance_type())
-		self.assertEqual(len(duplicates.flag_possible_duplicates(dup)), 1)
+		other_category = a_category()
+		dup = self._case(service_category=other_category, grievance_type=a_type(other_category))
+		self.assertEqual(duplicates.flag_possible_duplicates(dup), [])
+
+	def test_a_ticket_older_than_the_window_is_not_compared(self):
+		main = self._case()
+		frappe.db.set_value(
+			"Grievance",
+			main.name,
+			"creation",
+			frappe.utils.add_days(frappe.utils.now_datetime(), -(duplicates.FLAG_WINDOW_DAYS + 1)),
+		)
+		dup = self._case()
+		self.assertEqual(duplicates.flag_possible_duplicates(dup), [])
+
+	def test_a_flagged_ticket_is_still_routed(self):
+		"""Staging fix list B2/B3: a flag asks an officer to look; it never holds the case back."""
+		install.seed_unrouted_desk()
+		self._case()
+		dup = self._case()
+		duplicates.flag_grievance_job(dup.name)
+		dup.reload()
+		self.assertTrue(duplicates.pending_reviews(dup.name))
+		self.assertEqual(dup.workflow_state, C.STATE_ASSIGNED)
+		self.assertTrue(dup.assigned_to)
 
 	def test_another_sub_type_of_the_same_category_is_a_new_grievance(self):
-		"""Staging report 26 Nov 2026: the same farmer, category and text, another sub-type, was held."""
+		"""Staging fix list B2: the same farmer, category and text, another sub-type, was held."""
 		from oan_grievance_service.tests.test_classification import a_type
 
 		first = self._case()
