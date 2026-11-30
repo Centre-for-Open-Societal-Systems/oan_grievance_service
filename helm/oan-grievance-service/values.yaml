@@ -73,11 +73,29 @@ frappe:
       # Points to the in-chart ClamAV Service (clamav.serviceName). Set to "" only if scanning is disabled or external.
       grievance_clamav_host: oan-grievance-clamav
       grievance_clamav_port: 3310
+      # SMS straight to the 8028 gateway (oan_messaging_service). The certificate and key are
+      # written under the site directory by `files` below; the secrets come from Secret
+      # oan-grievance-sms8028. Set oan_messaging_base_url to override the 8028 default.
+      oan_messaging_enabled: 1
+      oan_messaging_client_cert: sms8028/client.crt
+      oan_messaging_client_key: sms8028/client.key
     secretValues:
       secret_key:
         secretName: oan-grievance-secret-key
         secretKey: secret_key
+      oan_messaging_client_secret:
+        secretName: oan-grievance-sms8028
+        secretKey: client-secret
+      oan_messaging_callback_secret:
+        secretName: oan-grievance-sms8028
+        secretKey: callback-secret
     files:
+    - path: sms8028/client.crt
+      secretName: oan-grievance-sms8028
+      secretKey: client.crt
+    - path: sms8028/client.key
+      secretName: oan-grievance-sms8028
+      secretKey: client.key
     # oan_auth_service refuses every login without it.
     - path: keys/jwt_v1.pem
       secretName: oan-grievance-jwt
@@ -339,11 +357,3 @@ iamServices:
 farmerRegistry:
   farmer_registry_url: "https://staff-farmer.{{ .Values.global.baseDomain }}"
   farmer_register_id: a1a4d25a-1cd4-4356-abac-985a0b3c6bcd
-
-# OAN Messaging Settings (oan_messaging_service), written by the site-settings Job on every install and upgrade.
-# Keys are the DocType's field names; a key that is left out or empty is not touched. Values are templates.
-# base_url is the OAN Messaging Service https URL, no path: SMS stays off until it is set. The token is the
-# OAN caller credential, read from Secret oan-caller-grievance key token (optional: without it nothing changes).
-messaging:
-  enabled: 1
-  base_url: ""
