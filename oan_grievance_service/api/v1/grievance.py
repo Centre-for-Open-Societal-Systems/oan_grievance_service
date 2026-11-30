@@ -399,7 +399,16 @@ def _resolve_submitter_identity(kwargs):
 	profile = frappe.db.get_value(
 		"Grievance Submitter Profile",
 		profile_name,
-		["submitter_type", "submitter_name", "contact_mobile", "contact_email", "active", "is_blocked"],
+		[
+			"submitter_type",
+			"submitter_name",
+			"contact_mobile",
+			"contact_email",
+			"administrative_area",
+			"administrative_unit",
+			"active",
+			"is_blocked",
+		],
 		as_dict=True,
 	)
 	if not profile:
@@ -423,6 +432,8 @@ def _resolve_submitter_identity(kwargs):
 			"submitter_name": profile.submitter_name,
 			"contact_mobile": profile.contact_mobile,
 			"contact_email": profile.contact_email,
+			"administrative_area": profile.administrative_area,
+			"administrative_unit": profile.administrative_unit,
 		}
 	)
 	return identity
@@ -1141,6 +1152,10 @@ def submit(**kwargs):
 		doc.submitter = ident["submitter"]
 		for fieldname in profile_fields:
 			doc.set(fieldname, ident.get(fieldname) or doc.get(fieldname))
+		# Fall back to the submitter profile's location when the request omits it.
+		for fieldname in ("administrative_area", "administrative_unit"):
+			if not doc.get(fieldname) and ident.get(fieldname):
+				doc.set(fieldname, ident[fieldname])
 	doc.assisted_by_officer = ident.get("assisted_by_officer")
 	doc.submitter_type = doc.submitter_type or "Individual Farmer"
 
