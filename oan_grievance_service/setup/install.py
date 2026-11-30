@@ -601,23 +601,12 @@ NOTIFICATION_EVENTS = [
 		(),
 	),
 	(
-		# N5 again, when an officer hands the case up themselves.
-		C.EVENT_MANUAL_ESCALATION,
-		"Manual Escalation for Submitter",
-		"Submitter",
-		("SMS",),
-		"Officer escalates to the next level",
-		ESCALATED_FOR_SUBMITTER,
-		(),
-	),
-	(
 		C.EVENT_MANUAL_ESCALATION,
 		"Manual Escalation",
 		"Department Head",
 		("Email", "System Notification"),
-		# Sent to the officer the case is handed to (`sla.escalate` names them).
-		"Officer escalates to the next level",
-		"Grievance {0} has been escalated to you and needs attention.",
+		"Submitter triggers escalation",
+		"Grievance {0} has been escalated by the submitter.",
 		("doc.ticket_number",),
 	),
 	(

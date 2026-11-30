@@ -678,38 +678,29 @@ def _first_escalation(grievance):
 	return {} if grievance.get("escalated_at") else {"escalated_at": now_datetime()}
 
 
-def escalate(grievance, reason=None, reassign=True, target=None, event=C.EVENT_SLA_BREACH):
+def escalate(grievance, reason=None, reassign=True):
 	"""Move the case one rung up the chain and re-arm the clock.
 
 	`escalated` stays a flag, never a status, so the lifecycle stage is untouched (the API shows
 	an escalated case as Escalated while it waits on an officer). Returns the user the case was
 	handed to, or None when it could not move.
 
-	`target` is an officer the caller has already checked is at the next level up (an officer's
-	own escalation); otherwise the senior is found as for a breach. When the rung the case lands
-	on has its own SLA days, the case gets a fresh window of them (`start_level_window`);
-	otherwise the rung's escalation hours set the next bump.
+	When the rung the case lands on has its own SLA days, the case gets a fresh window of them
+	(`start_level_window`); otherwise the rung's escalation hours set the next bump.
 
-	`event` is the notification the receiving officer gets. For a breach, the `notify_on_breach`
-	of the desk that routed the case decides whether it is queued; an officer's escalation is
-	always told. The escalation, its timeline entry and the reassignment happen either way.
+	The `notify_on_breach` of the desk that routed the case decides whether the breach
+	notification is queued. The escalation, its timeline entry and the reassignment happen
+	either way.
 	"""
 	from oan_grievance_service.services import notifications
 
-	notify = (
-		event != C.EVENT_SLA_BREACH or resolve_policy(grievance.service_category, grievance).notify_on_breach
-	)
+	event = C.EVENT_SLA_BREACH
+	notify = resolve_policy(grievance.service_category, grievance).notify_on_breach
 
 	previous_assignee = grievance.assigned_to
-	if target:
-		rung = rung_on_case(target, grievance)
-		level = next((row for row in GrievanceRoleLevel.get_chain() if row.name == rung), None)
-		if not level:
-			frappe.throw(_("{0} holds no level on this grievance.").format(target), frappe.ValidationError)
-	else:
-		# A senior who is on leave, disabled or, on a sensitive case, Kebele-level is passed over
-		# for the rung above (`can_take_escalation`); with nobody available above, the case stays.
-		target, level = available_senior(grievance, grievance.assigned_to)
+	# A senior who is on leave, disabled or, on a sensitive case, Kebele-level is passed over for
+	# the rung above (`can_take_escalation`); with nobody available above, the case stays put.
+	target, level = available_senior(grievance, grievance.assigned_to)
 	if not target:
 		changes = {"escalated": 1, **_first_escalation(grievance)}
 		audit.record_version(grievance, changes)

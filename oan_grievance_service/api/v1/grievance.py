@@ -306,19 +306,6 @@ class ReassignGrievanceRequest(BaseModel):
 		return self
 
 
-class EscalateGrievanceRequest(BaseModel):
-	model_config = {"extra": "allow"}
-
-	ticket_number: str | None = None
-	reason: Text = Field(..., min_length=1, max_length=1000)
-	target_officer: str | None = Field(
-		None,
-		min_length=1,
-		description="An officer at the next level up (see /grievances/options with ticket_number). "
-		"Omit to hand the case to the senior a missed deadline would reach",
-	)
-
-
 class ExternalReferralRequest(BaseModel):
 	model_config = {"extra": "allow"}
 
@@ -1908,61 +1895,6 @@ def reassign(
 			"grievance_type",
 			"sla_due_date",
 		),
-	)
-
-
-@route(
-	"/<ticket_number>/escalate",
-	methods=("POST",),
-	summary="Escalate a grievance to the next level up",
-	tier="officer-core",
-)
-@validate_request(EscalateGrievanceRequest)
-@handle_api_errors
-@require_role(STAFF_ROLES)
-def escalate(ticket_number: str, reason: str, target_officer: str | None = None, **kwargs):
-	"""Hand the case one level up, now, as a missed deadline would.
-
-	Open to whoever may act on the case: its officer, an officer above them on its desk, or an
-	administrator. Only while the case waits on an officer (Assigned, Reopened, In Progress).
-	`target_officer` must be one of the officers at the next level up who can take the case;
-	without it the case goes where a breach would send it. The case is flagged escalated, runs on
-	the new level's SLA days when that level has its own, and the receiving officer is notified.
-	The reason goes on the timeline, which the submitter can read.
-	"""
-	from oan_grievance_service.services import reassignment
-
-	doc = _load(ticket_number, ptype="write")
-	if doc.workflow_state not in (C.STATE_ASSIGNED, C.STATE_REOPENED, C.STATE_IN_PROGRESS):
-		frappe.throw(
-			_("Only a grievance waiting on an officer can be escalated."),
-			frappe.ValidationError,
-			title=_("Action Not Permitted"),
-		)
-	above = reassignment.next_level_officers(doc)
-	if target_officer and target_officer not in above:
-		frappe.throw(
-			_("You can hand this grievance over only to an officer at the next level up."),
-			frappe.ValidationError,
-			title=_("Invalid Officer"),
-		)
-	if not above:
-		frappe.throw(
-			_("Nobody above this level can take the grievance now."),
-			frappe.ValidationError,
-			title=_("No Higher Authority"),
-		)
-	sla.escalate(doc, reason=reason.strip(), target=target_officer or None, event=C.EVENT_MANUAL_ESCALATION)
-	doc.reload()
-	frappe.publish_realtime(
-		"timeline_updated",
-		{"grievance": doc.name, "ticket_number": doc.ticket_number},
-		room=f"doc:Grievance:{doc.name}",
-		after_commit=True,
-	)
-	return success_response(
-		data={"ticket_number": tn.display(doc.ticket_number), "current_state": _current_state(doc)},
-		message=_("Grievance escalated"),
 	)
 
 

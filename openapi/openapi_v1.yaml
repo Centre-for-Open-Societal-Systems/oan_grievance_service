@@ -1111,80 +1111,6 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ReassignGrievanceRequest'
-  /api/v1/grievances/{ticket_number}/escalate:
-    post:
-      tags:
-      - Grievances Core
-      summary: Escalate a grievance to the next level up
-      description: 'Hand the case one level up, now, as a missed deadline would.
-
-
-        Open to whoever may act on the case: its officer, an officer above them on its desk, or an
-
-        administrator. Only while the case waits on an officer (Assigned, Reopened, In Progress).
-
-        `target_officer` must be one of the officers at the next level up who can take the case;
-
-        without it the case goes where a breach would send it. The case is flagged escalated, runs on
-
-        the new level''s SLA days when that level has its own, and the receiving officer is notified.
-
-        The reason goes on the timeline, which the submitter can read.'
-      operationId: post_api_v1_grievances_ticket_number_escalate
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GrievanceActionResultResponse'
-        '400':
-          description: Validation or Bad Input Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
-        '401':
-          description: Unauthorized / Authentication Required
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
-        '403':
-          description: Forbidden / Insufficient Role Scope
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
-        '404':
-          description: Resource Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
-        '500':
-          description: Internal Server Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StandardErrorResponse'
-      parameters:
-      - name: ticket_number
-        in: path
-        required: true
-        schema:
-          type: string
-        description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
-      x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.escalate
-      x-gateway-tier: officer-core
-      security:
-      - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/EscalateGrievanceRequest'
   /api/v1/grievances/{ticket_number}/referral:
     post:
       tags:
@@ -12425,23 +12351,6 @@ components:
           type: string
           default: null
           nullable: true
-      type: object
-    EscalateGrievanceRequest:
-      additionalProperties: true
-      properties:
-        reason:
-          maxLength: 1000
-          minLength: 1
-          type: string
-        target_officer:
-          minLength: 1
-          type: string
-          default: null
-          description: An officer at the next level up (see /grievances/options with ticket_number). Omit
-            to hand the case to the senior a missed deadline would reach
-          nullable: true
-      required:
-      - reason
       type: object
     ExternalReferralRequest:
       additionalProperties: true

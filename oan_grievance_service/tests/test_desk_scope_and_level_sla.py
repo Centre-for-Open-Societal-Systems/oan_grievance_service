@@ -389,59 +389,6 @@ class TestLevelSLA(_Base):
 		self.assertNotIn(self.dept, message)
 
 
-class TestEscalateEndpoint(_Base):
-	"""Item 6: an officer escalates a case one level up themselves."""
-
-	def setUp(self):
-		super().setUp()
-		self.dept, self.category = a_unique_department("Esc"), a_category()
-		self.user = {level: self.officer(level.split("_")[0]) for level in (L1, L2, L3, L4)}
-		_desk(self.dept, self.category, [(self.user[level], level, None) for level in (L1, L2, L3, L4)])
-
-	def escalate_as(self, user, name, **values):
-		frappe.set_user(user)
-		try:
-			with _keep_transaction():
-				return grievance_api.escalate(name, **values)
-		finally:
-			frappe.set_user("Administrator")
-
-	def test_an_officer_escalates_to_the_next_level(self):
-		doc = self.case(self.category, self.dept, self.user[L1])
-		res = self.escalate_as(self.user[L1], doc.name, reason="Needs the Woreda expert.")
-		self.assertEqual(res["status"], "success", res)
-		doc.reload()
-		self.assertEqual(doc.assigned_to, self.user[L2])
-		self.assertTrue(doc.escalated)
-		self.assertEqual(res["data"]["current_state"]["status"], STATUS_ESCALATED)
-		self.assertTrue(
-			frappe.db.exists(
-				"Grievance Notification Log",
-				{"grievance": doc.name, "event": C.EVENT_MANUAL_ESCALATION, "recipient": self.user[L2]},
-			)
-		)
-		bodies = frappe.get_all(
-			"Grievance Timeline", filters={"grievance": doc.name, "entry_type": "escalation"}, pluck="body"
-		)
-		self.assertTrue(any("Needs the Woreda expert." in body for body in bodies), bodies)
-
-	def test_skipping_a_level_is_refused(self):
-		doc = self.case(self.category, self.dept, self.user[L1])
-		res = self.escalate_as(self.user[L1], doc.name, reason="Skip.", target_officer=self.user[L3])
-		self.assertEqual(res["code"], "VALIDATION_ERROR", res)
-		self.assertEqual(frappe.db.get_value("Grievance", doc.name, "assigned_to"), self.user[L1])
-
-	def test_an_officer_who_cannot_act_on_the_case_cannot_escalate_it(self):
-		doc = self.case(self.category, self.dept, self.user[L2])
-		res = self.escalate_as(self.user[L1], doc.name, reason="Not mine.")
-		self.assertIn(res["code"], ("PERMISSION_DENIED", "NOT_FOUND"), res)
-
-	def test_the_top_of_the_chain_has_nowhere_to_go(self):
-		doc = self.case(self.category, self.dept, self.user[L4])
-		res = self.escalate_as(self.user[L4], doc.name, reason="Up.")
-		self.assertEqual(res["code"], "VALIDATION_ERROR", res)
-
-
 class TestEscalatedFlagInResponses(_Base):
 	"""Second report: the list still said Escalated after the case was resolved."""
 
@@ -498,17 +445,6 @@ class TestEscalationNoticeToSubmitter(_Base):
 				{"grievance": doc.name, "event": C.EVENT_SLA_BREACH, "recipient": self.l2},
 			)
 		)
-
-	def test_an_officers_escalation_tells_the_farmer(self):
-		doc = self.case(self.category, self.dept, self.l1)
-		frappe.set_user(self.l1)
-		try:
-			with _keep_transaction():
-				res = grievance_api.escalate(doc.name, reason="Needs the Woreda expert.")
-		finally:
-			frappe.set_user("Administrator")
-		self.assertEqual(res["status"], "success", res)
-		self.assertEqual(len(self.sms_to_submitter(doc, C.EVENT_MANUAL_ESCALATION)), 1)
 
 	def test_a_case_with_nobody_above_does_not_tell_the_farmer_it_moved(self):
 		doc = self.case(self.category, self.dept, self.l2)
