@@ -617,6 +617,67 @@ class TestListStatusAfterResolution(_Base):
 		self.assertEqual(listed(), ("Closed", False))
 
 
+class TestIntakeOnlyCategories(_Base):
+	"""Staging fix list B4: Not a grievance and Out of scope are offered and finished at intake."""
+
+	def category(self, name):
+		from oan_grievance_service.tests.test_classification import a_free_category_code
+
+		if not frappe.db.exists("Grievance Service Category", name):
+			frappe.get_doc(
+				{
+					"doctype": "Grievance Service Category",
+					"category_name": name,
+					"code": a_free_category_code(),
+					"is_active": 1,
+				}
+			).insert(ignore_permissions=True)
+		return name
+
+	def file(self, category, **type_values):
+		from oan_grievance_service.services import intake
+
+		gtype = frappe.get_doc(
+			{
+				"doctype": "Grievance Type",
+				"type_name": f"Intake {frappe.generate_hash(length=6)}",
+				"service_category": category,
+				"is_active": 1,
+				**type_values,
+			}
+		).insert(ignore_permissions=True)
+		doc = a_grievance(service_category=category, grievance_type=gtype.name)
+		intake.dispatch_filed(doc)
+		doc.reload()
+		return doc
+
+	def public_entries(self, doc):
+		return frappe.get_all(
+			"Grievance Timeline", filters={"grievance": doc.name, "is_internal": 0}, pluck="body"
+		)
+
+	def test_not_a_grievance_is_logged_and_closed(self):
+		doc = self.file(self.category(C.CATEGORY_NOT_A_GRIEVANCE))
+		self.assertEqual(doc.workflow_state, C.STATE_CLOSED)
+		self.assertFalse(doc.assigned_to)
+		self.assertFalse(doc.sla_due_date)
+		self.assertTrue(any("Logged at intake" in body for body in self.public_entries(doc)))
+
+	def test_out_of_scope_is_redirected_to_the_office_its_type_names(self):
+		doc = self.file(self.category(C.CATEGORY_OUT_OF_SCOPE), external_referral="Staff HR procedure")
+		self.assertEqual(doc.workflow_state, C.STATE_REJECTED)
+		self.assertFalse(doc.assigned_to)
+		self.assertTrue(any("Staff HR procedure" in body for body in self.public_entries(doc)))
+
+	def test_both_are_offered_with_no_desk(self):
+		for name in (C.CATEGORY_NOT_A_GRIEVANCE, C.CATEGORY_OUT_OF_SCOPE):
+			self.category(name)
+		from oan_grievance_service.api.v1._options import get_service_categories
+
+		offered = {row["category_name"] for row in get_service_categories()}
+		self.assertLessEqual({C.CATEGORY_NOT_A_GRIEVANCE, C.CATEGORY_OUT_OF_SCOPE}, offered)
+
+
 class TestConfirmationWindow(FrappeTestCase):
 	"""Second report: the reopen (appeal) window is 30 days, as the catalogue says."""
 

@@ -49,10 +49,55 @@ def dispatch_filed(doc, flag_duplicates=True):
 	"""
 	notifications.queue(doc, C.EVENT_SUBMISSION_RECEIVED)
 	guest_access.issue_on_filing(doc)
+	if finish_at_intake(doc):
+		return
 	# Flags only; an officer rules on it. The submitter is told nothing until then.
 	if flag_duplicates:
 		duplicates.enqueue_flagging(doc.name)
 	routing.enqueue_routing(doc.name)
+
+
+def finish_at_intake(doc) -> bool:
+	"""Finish a filing in an intake-only category at once, as the Routing Matrix says.
+
+	"Not a grievance" (suggestion, query, positive feedback) is logged and closed. "Out of scope"
+	(promotion, salary, training) is a staff matter: it is closed as not accepted and the submitter
+	is pointed to the office its type names (the Staff HR procedure). Neither is flagged, routed or
+	given an SLA. The reason is on the case's timeline, which the submitter reads, and the move sends
+	the usual Closed or Rejected message. Returns whether the filing was finished here.
+	"""
+	from oan_grievance_service.services import lifecycle
+
+	action = C.INTAKE_ONLY_CATEGORIES.get(doc.service_category)
+	if not action:
+		return False
+	type_name = (
+		frappe.db.get_value("Grievance Type", doc.grievance_type, "type_name") if doc.grievance_type else None
+	) or doc.service_category
+	if action == C.ACTION_LOG_AT_INTAKE:
+		reason = _("Logged at intake: this {0} is not a grievance. Thank you, it has been recorded.").format(
+			type_name.lower()
+		)
+	else:
+		office = (
+			frappe.db.get_value("Grievance Type", doc.grievance_type, "external_referral")
+			if doc.grievance_type
+			else None
+		) or C.OUT_OF_SCOPE_REFERRAL
+		reason = _(
+			"Out of scope: {0} is a staff matter, not a grievance. Please raise it through the {1}."
+		).format(type_name, office)
+	history = lifecycle.transition(doc, action, reason=reason, automated=True)
+	GrievanceTimeline.record(
+		grievance=doc.name,
+		entry_type="status_change",
+		is_internal=False,
+		body=reason,
+		author_type="system",
+		ref_doctype="Grievance Status History",
+		ref_docname=history.name if history else None,
+	)
+	return True
 
 
 def file_from_ivr(

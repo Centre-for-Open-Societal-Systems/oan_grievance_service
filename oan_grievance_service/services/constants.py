@@ -35,6 +35,21 @@ STATE_REJECTED = "Rejected"
 # the case is worked (services/duplicates.py).
 STATE_DUPLICATE = "Duplicate"
 
+# The Routing Matrix's intake-only rows (staging fix list B4). A filing in one of these
+# categories is finished at intake and never routed: a suggestion, query or positive feedback
+# is logged and closed; a staff matter (promotion, salary, training) is redirected to the Staff
+# HR procedure and closed as not accepted. Matched by category name, like the fallback category.
+CATEGORY_NOT_A_GRIEVANCE = "Not a grievance"
+CATEGORY_OUT_OF_SCOPE = "Out of scope"
+ACTION_LOG_AT_INTAKE = "Log at Intake"
+ACTION_REDIRECT_AT_INTAKE = "Redirect at Intake"
+INTAKE_ONLY_CATEGORIES = {
+	CATEGORY_NOT_A_GRIEVANCE: ACTION_LOG_AT_INTAKE,
+	CATEGORY_OUT_OF_SCOPE: ACTION_REDIRECT_AT_INTAKE,
+}
+# Where an out-of-scope filing is sent when its type names no external office.
+OUT_OF_SCOPE_REFERRAL = "Staff HR procedure"
+
 
 # Organisation (NGO / FPO / Cooperative) verification lifecycle. Held on Grievance
 # Organization.verification_status; services/organization.py owns the legal moves.

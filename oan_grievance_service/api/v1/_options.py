@@ -30,7 +30,8 @@ def get_service_categories(department: str | None = None) -> list[dict]:
 
 	With a `department` (its canonical id), only the categories that department has a staffed
 	desk for. Without one, the fallback category is always listed too: it is where a case with
-	no better home goes.
+	no better home goes. So are the intake-only categories (Not a grievance, Out of scope), which
+	are finished as they are filed and need no desk. A category that is not active is never listed.
 	"""
 	names = {
 		category
@@ -39,6 +40,8 @@ def get_service_categories(department: str | None = None) -> list[dict]:
 	}
 	if not department:
 		names.add(C.FALLBACK_SERVICE_CATEGORY)
+		# Finished at intake, so they need no desk (staging fix list B4).
+		names.update(C.INTAKE_ONLY_CATEGORIES)
 	return frappe.get_all(
 		"Grievance Service Category",
 		filters={"is_active": 1, "name": ["in", sorted(names)]},
