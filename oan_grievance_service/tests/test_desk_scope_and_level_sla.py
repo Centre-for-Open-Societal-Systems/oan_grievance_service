@@ -31,6 +31,15 @@ L1, L2, L3, L4 = "nodal_officer", "senior_nodal_officer", "zonal_head", "departm
 RULE = "Grievance SLA Rule"
 
 
+def patch_setting_on():
+	"""The site-wide auto-escalation switch, on for the hourly job under test."""
+	from unittest.mock import patch
+
+	from oan_grievance_service import tasks
+
+	return patch.object(tasks.grievance_settings, "auto_escalation_enabled", return_value=True)
+
+
 def _desk(department, category, rows):
 	"""An active desk; `rows` are (user, level, reports_to) and the first is the desk's primary."""
 	return (
@@ -292,6 +301,21 @@ class TestLevelSLA(_Base):
 		doc = self.leveled_case()
 		self.assertEqual(doc.sla_days, 7)
 		self.assertEqual(get_datetime(doc.next_escalation_at), get_datetime(doc.sla_due_date))
+
+	def test_the_hourly_job_escalates_at_the_end_of_the_l1_window(self):
+		"""Staging fix list B14: a Path 1 case goes to Woreda when its 7 days lapse, not at day 17,
+		and the Woreda officer then has 10 days, not 24 hours."""
+		from oan_grievance_service import tasks
+
+		doc = self.leveled_case()
+		lapsed = frappe.utils.add_days(now_datetime(), -1)
+		frappe.db.set_value("Grievance", doc.name, {"sla_due_date": lapsed, "next_escalation_at": lapsed})
+		with patch_setting_on():
+			tasks.escalate_breached()
+		doc.reload()
+		self.assertEqual(doc.assigned_to, self.user[L2])
+		self.assertEqual(doc.sla_days, 10)
+		self.assertGreater(get_datetime(doc.next_escalation_at), frappe.utils.add_days(now_datetime(), 9))
 
 	def test_a_type_with_no_level_rule_keeps_the_category_days(self):
 		doc = self.case(self.category, self.dept, self.user[L1], grievance_type=a_type(self.category))
