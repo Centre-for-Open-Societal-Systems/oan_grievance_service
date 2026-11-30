@@ -5,11 +5,12 @@ Every entry point is whitelisted, validates its own input, and routes through th
 service layer so the audit trail and notifications cannot be bypassed.
 """
 
+from datetime import date
 from typing import Literal
 
 import frappe
 from frappe import N_, _
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import add_days, get_datetime, getdate, now_datetime, today
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
 	PageParams,
@@ -316,6 +317,28 @@ class EscalateGrievanceRequest(BaseModel):
 		description="An officer at the next level up (see /grievances/options with ticket_number). "
 		"Omit to hand the case to the senior a missed deadline would reach",
 	)
+
+
+class ExternalReferralRequest(BaseModel):
+	model_config = {"extra": "allow"}
+
+	ticket_number: str | None = None
+	office: Text | None = Field(
+		None,
+		max_length=140,
+		description="The outside office. Defaults to the external referral the grievance type names",
+	)
+	reference: Text | None = Field(None, max_length=140, description="That office's reference, if any")
+	note: Text | None = Field(None, max_length=1000, description="Shown to the submitter on the timeline")
+
+
+class FieldVisitRequest(BaseModel):
+	model_config = {"extra": "allow"}
+
+	ticket_number: str | None = None
+	visit_date: date = Field(..., description="At least one day ahead (Routing Matrix N3)")
+	place: Text = Field(..., min_length=1, max_length=140)
+	evidence: Text | None = Field(None, max_length=500, description="What the submitter should bring")
 
 
 class DeferSLARequest(BaseModel):
@@ -1658,6 +1681,21 @@ def timeline(
 				"routed_automatically": bool(doc.routed_automatically),
 				"active_reassignment_request": active_reassignment_request if is_staff else None,
 			},
+			# The outside office the case was referred to, and a planned field visit (staging fix B11).
+			"referral": {
+				"office": doc.external_referral_office,
+				"reference": doc.external_referral_reference,
+				"referred_at": to_tz_aware_iso(doc.referred_externally_at),
+			}
+			if doc.get("external_referral_office")
+			else None,
+			"field_visit": {
+				"date": str(doc.field_visit_date),
+				"place": doc.field_visit_place,
+				"evidence": doc.field_visit_evidence,
+			}
+			if doc.get("field_visit_date")
+			else None,
 			"available_actions": _get_available_actions_for_user(doc),
 			"can_request_more_info": contact["can_request_more_info"],
 			# Opening a case is this call, so it carries the duplicate flag an officer rules on
@@ -1925,6 +1963,138 @@ def escalate(ticket_number: str, reason: str, target_officer: str | None = None,
 	return success_response(
 		data={"ticket_number": tn.display(doc.ticket_number), "current_state": _current_state(doc)},
 		message=_("Grievance escalated"),
+	)
+
+
+def _load_open_for_officer(ticket_number):
+	"""The case, for an officer who may act on it, while it is still open (not decided)."""
+	doc = _load(ticket_number, ptype="write")
+	if sla.sla_category_of(doc.workflow_state) == sla.STOPPED:
+		frappe.throw(
+			_("This grievance is already {0}.").format(_(doc.workflow_state)),
+			frappe.ValidationError,
+			title=_("Action Not Permitted"),
+		)
+	return doc
+
+
+def _record_case_event(doc, changes, body, event):
+	"""Store `changes` on the case, tell the submitter on the timeline, and send `event`."""
+	from oan_grievance_service.services import audit, notifications
+
+	audit.record_version(doc, changes)
+	doc.db_set(changes, update_modified=True)
+	GrievanceTimeline.record(
+		grievance=doc.name,
+		entry_type="status_change",
+		is_internal=False,
+		body=body,
+		author_user=frappe.session.user,
+		author_type="officer",
+	)
+	notifications.queue(doc, event)
+	doc.reload()
+	frappe.publish_realtime(
+		"timeline_updated",
+		{"grievance": doc.name, "ticket_number": doc.ticket_number},
+		room=f"doc:Grievance:{doc.name}",
+		after_commit=True,
+	)
+
+
+@route(
+	"/<ticket_number>/referral",
+	methods=("POST",),
+	summary="Refer a grievance to an outside office",
+	tier="officer-core",
+)
+@validate_request(ExternalReferralRequest)
+@handle_api_errors
+@require_role(STAFF_ROLES)
+def external_referral(
+	ticket_number: str,
+	office: str | None = None,
+	reference: str | None = None,
+	note: str | None = None,
+	**kwargs,
+):
+	"""Record that the case was referred to an office outside the grievance service.
+
+	Routing Matrix External Referral (Input regulator, Court, Lender, Roads office and so on) and
+	path J8: the case stays open and with its officer, who follows it up until that office replies;
+	the submitter is told where it went (timeline and SMS). `office` defaults to the referral the
+	grievance type names. A later referral replaces the earlier one on the case; both stay on the
+	timeline.
+	"""
+	doc = _load_open_for_officer(ticket_number)
+	office = (office or "").strip() or (
+		frappe.db.get_value("Grievance Type", doc.grievance_type, "external_referral")
+		if doc.grievance_type
+		else None
+	)
+	if not office:
+		frappe.throw(
+			_("Name the office the grievance is referred to; its type names none."),
+			frappe.ValidationError,
+			title=_("Office Required"),
+		)
+	body = _("Referred to {0}.").format(office)
+	if reference:
+		body += " " + _("Their reference: {0}.").format(reference)
+	if note:
+		body += " " + note
+	_record_case_event(
+		doc,
+		{
+			"external_referral_office": office,
+			"external_referral_reference": reference or None,
+			"referred_externally_at": now_datetime(),
+		},
+		body,
+		C.EVENT_REFERRED_EXTERNALLY,
+	)
+	return success_response(
+		data={"ticket_number": tn.display(doc.ticket_number), "current_state": _current_state(doc)},
+		message=_("Referral recorded"),
+	)
+
+
+@route(
+	"/<ticket_number>/field-visit",
+	methods=("POST",),
+	summary="Plan a field visit and tell the submitter",
+	tier="officer-core",
+)
+@validate_request(FieldVisitRequest)
+@handle_api_errors
+@require_role(STAFF_ROLES)
+def field_visit(ticket_number: str, visit_date: str, place: str, evidence: str | None = None, **kwargs):
+	"""Record a planned field visit and tell the submitter the date, place and evidence (N3).
+
+	The visit must be at least one day ahead, so the message reaches the submitter in time. A
+	sensitive case's submitter gets only the reference and PIN by SMS; the details are on the
+	timeline they open with it. Planning again replaces the visit on the case.
+	"""
+	doc = _load_open_for_officer(ticket_number)
+	when = getdate(visit_date)
+	if when < getdate(add_days(today(), 1)):
+		frappe.throw(
+			_("Plan the field visit at least one day ahead."),
+			frappe.ValidationError,
+			title=_("Visit Too Soon"),
+		)
+	body = _("Field visit planned on {0} at {1}.").format(when.isoformat(), place)
+	if evidence:
+		body += " " + _("Please bring: {0}.").format(evidence)
+	_record_case_event(
+		doc,
+		{"field_visit_date": when, "field_visit_place": place, "field_visit_evidence": evidence or None},
+		body,
+		C.EVENT_FIELD_VISIT_PLANNED,
+	)
+	return success_response(
+		data={"ticket_number": tn.display(doc.ticket_number), "current_state": _current_state(doc)},
+		message=_("Field visit planned"),
 	)
 
 

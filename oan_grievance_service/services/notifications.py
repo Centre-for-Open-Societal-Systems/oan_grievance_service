@@ -165,6 +165,30 @@ ALLOWED_TEMPLATE_PLACEHOLDERS: dict[str, dict[str, str]] = {
 		"description": "Explanation provided upon case closure",
 		"example": "Resolved following input delivery",
 	},
+	"external_referral_office": {
+		"name": "external_referral_office",
+		"label": "Referred To",
+		"description": "The outside office the case was referred to",
+		"example": "Input regulator",
+	},
+	"field_visit_date": {
+		"name": "field_visit_date",
+		"label": "Field Visit Date",
+		"description": "Date of the planned field visit",
+		"example": "2026-12-05",
+	},
+	"field_visit_place": {
+		"name": "field_visit_place",
+		"label": "Field Visit Place",
+		"description": "Where the field visit will take place",
+		"example": "Kebele 01 farmers' training centre",
+	},
+	"field_visit_evidence": {
+		"name": "field_visit_evidence",
+		"label": "Evidence To Bring",
+		"description": "What the submitter is asked to bring to the field visit",
+		"example": "Purchase receipt and land certificate",
+	},
 }
 
 
@@ -174,6 +198,7 @@ PLACEHOLDER_EXPRESSIONS = {
 	"assigned_to": "frappe.db.get_value('User', doc.assigned_to, 'full_name')",
 	"response_days": "frappe.utils.date_diff(doc.state_deadline, frappe.utils.today())",
 	"sla_due_date": "frappe.utils.format_datetime(doc.sla_due_date, 'yyyy-MM-dd HH:mm')",
+	"field_visit_date": "frappe.utils.formatdate(doc.field_visit_date, 'yyyy-MM-dd')",
 }
 
 

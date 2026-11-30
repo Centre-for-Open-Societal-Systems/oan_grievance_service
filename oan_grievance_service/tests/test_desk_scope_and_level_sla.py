@@ -678,6 +678,87 @@ class TestIntakeOnlyCategories(_Base):
 		self.assertLessEqual({C.CATEGORY_NOT_A_GRIEVANCE, C.CATEGORY_OUT_OF_SCOPE}, offered)
 
 
+class TestReferralAndFieldVisit(_Base):
+	"""Staging fix list B11: an officer records an external referral and a planned field visit."""
+
+	def setUp(self):
+		super().setUp()
+		self.dept, self.category = a_unique_department("Ref"), a_category()
+		self.l1 = self.officer("l1")
+		_desk(self.dept, self.category, [(self.l1, L1, None)])
+
+	def as_officer(self, endpoint, doc, **values):
+		frappe.set_user(self.l1)
+		try:
+			with _keep_transaction():
+				return endpoint(doc.name, **values)
+		finally:
+			frappe.set_user("Administrator")
+
+	def sms(self, doc, event):
+		return frappe.get_all(
+			"Grievance Notification Log",
+			filters={"grievance": doc.name, "event": event, "channel": "SMS"},
+			pluck="message",
+		)
+
+	def test_a_referral_goes_to_the_office_the_type_names(self):
+		lender_type = a_type(self.category)
+		frappe.db.set_value("Grievance Type", lender_type, "external_referral", "Lender")
+		doc = self.case(self.category, self.dept, self.l1, grievance_type=lender_type)
+		res = self.as_officer(grievance_api.external_referral, doc, reference="LN-42")
+		self.assertEqual(res["status"], "success", res)
+		doc.reload()
+		self.assertEqual((doc.external_referral_office, doc.external_referral_reference), ("Lender", "LN-42"))
+		self.assertEqual(doc.workflow_state, C.STATE_ASSIGNED, "the case stays open with its officer")
+		(message,) = self.sms(doc, C.EVENT_REFERRED_EXTERNALLY)
+		self.assertIn("Lender", message)
+		self.assertTrue(
+			frappe.db.exists(
+				"Grievance Timeline",
+				{"grievance": doc.name, "is_internal": 0, "body": ["like", "Referred to Lender%"]},
+			)
+		)
+
+	def test_a_referral_needs_an_office(self):
+		doc = self.case(self.category, self.dept, self.l1)
+		res = self.as_officer(grievance_api.external_referral, doc)
+		self.assertEqual(res["code"], "VALIDATION_ERROR", res)
+
+	def test_a_field_visit_is_planned_at_least_a_day_ahead_and_announced(self):
+		doc = self.case(self.category, self.dept, self.l1)
+		res = self.as_officer(grievance_api.field_visit, doc, visit_date=frappe.utils.today(), place="FTC")
+		self.assertEqual(res["code"], "VALIDATION_ERROR", res)
+
+		tomorrow = frappe.utils.add_days(frappe.utils.today(), 1)
+		res = self.as_officer(
+			grievance_api.field_visit, doc, visit_date=tomorrow, place="Kebele FTC", evidence="the receipt"
+		)
+		self.assertEqual(res["status"], "success", res)
+		(message,) = self.sms(doc, C.EVENT_FIELD_VISIT_PLANNED)
+		self.assertIn(str(tomorrow), message)
+		self.assertIn("Kebele FTC", message)
+		self.assertIn("the receipt", message)
+
+	def test_a_sensitive_case_is_told_only_its_reference_and_pin(self):
+		doc = self.case(self.category, self.dept, self.l1, grievance_type=a_type(self.category, sensitive=1))
+		tomorrow = frappe.utils.add_days(frappe.utils.today(), 1)
+		self.as_officer(grievance_api.field_visit, doc, visit_date=tomorrow, place="Kebele FTC")
+		(message,) = self.sms(doc, C.EVENT_FIELD_VISIT_PLANNED)
+		self.assertIn("PIN", message)
+		self.assertNotIn("Kebele FTC", message)
+
+	def test_a_decided_case_takes_neither(self):
+		doc = self.case(self.category, self.dept, self.l1)
+		frappe.set_user(self.l1)
+		try:
+			lifecycle.transition(doc, "Resolve", reason="Looked into it and fixed it.")
+		finally:
+			frappe.set_user("Administrator")
+		res = self.as_officer(grievance_api.external_referral, doc, office="Court")
+		self.assertEqual(res["code"], "VALIDATION_ERROR", res)
+
+
 class TestConfirmationWindow(FrappeTestCase):
 	"""Second report: the reopen (appeal) window is 30 days, as the catalogue says."""
 

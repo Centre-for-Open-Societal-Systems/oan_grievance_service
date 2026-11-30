@@ -638,8 +638,10 @@ services:
     - /v1/grievances/:ticket_number/duplicate/confirm
     - /v1/grievances/:ticket_number/duplicate/dismiss
     - /v1/grievances/:ticket_number/escalate
+    - /v1/grievances/:ticket_number/field-visit
     - /v1/grievances/:ticket_number/reassign
     - /v1/grievances/:ticket_number/reassign/decide
+    - /v1/grievances/:ticket_number/referral
     - /v1/officers
     - /v1/officers/:officer/password-resets
     - /v1/response-templates

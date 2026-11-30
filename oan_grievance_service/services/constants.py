@@ -98,6 +98,10 @@ EVENT_MANUAL_ESCALATION = "manual_escalation"
 EVENT_REASSIGNMENT_REQUESTED = "reassignment_requested"
 EVENT_ANONYMITY_DISCLOSURE_REQUESTED = "anonymity_disclosure_requested"
 EVENT_DEADLINE_EXTENDED = "deadline_extended"
+# An officer referred the case to an office outside the grievance service (Routing Matrix
+# External Referral and J8), and planned a field visit (N3). Staging fix list B11.
+EVENT_REFERRED_EXTERNALLY = "referred_externally"
+EVENT_FIELD_VISIT_PLANNED = "field_visit_planned"
 # The link and PIN a sensitive anonymous case's submitter opens it with (STG-518), sent once at
 # filing, or once by the backfill for a case filed before the feature. The text is built in
 # services/guest_access.py, never from the Notification's template.

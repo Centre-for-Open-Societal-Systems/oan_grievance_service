@@ -6929,6 +6929,104 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Refer a grievance to an outside office",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response contains success envelope\", function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('status');",
+                  "    pm.expect(jsonData.status).to.eql('success');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/grievances/{{ticket_number}}/referral",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "grievances",
+                "{{ticket_number}}",
+                "referral"
+              ]
+            },
+            "description": "Record that the case was referred to an office outside the grievance service.\n\nRouting Matrix External Referral (Input regulator, Court, Lender, Roads office and so on) and\npath J8: the case stays open and with its officer, who follows it up until that office replies;\nthe submitter is told where it went (timeline and SMS). `office` defaults to the referral the\ngrievance type names. A later referral replaces the earlier one on the case; both stay on the\ntimeline.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"office\": \"Sample value\",\n  \"reference\": \"Sample value\",\n  \"note\": \"Sample value\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Plan a field visit and tell the submitter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response contains success envelope\", function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('status');",
+                  "    pm.expect(jsonData.status).to.eql('success');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/grievances/{{ticket_number}}/field-visit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "grievances",
+                "{{ticket_number}}",
+                "field-visit"
+              ]
+            },
+            "description": "Record a planned field visit and tell the submitter the date, place and evidence (N3).\n\nThe visit must be at least one day ahead, so the message reaches the submitter in time. A\nsensitive case's submitter gets only the reference and PIN by SMS; the details are on the\ntimeline they open with it. Planning again replaces the visit on the case.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"visit_date\": \"Sample value\",\n  \"place\": \"Sample value\",\n  \"evidence\": \"Sample value\"\n}"
+            }
+          },
+          "response": []
         }
       ]
     },

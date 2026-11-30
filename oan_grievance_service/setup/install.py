@@ -621,6 +621,38 @@ NOTIFICATION_EVENTS = [
 		("doc.ticket_number",),
 	),
 	(
+		# Routing Matrix External Referral / J8: the submitter is told where the case went. It stays
+		# open with its officer until that office replies.
+		C.EVENT_REFERRED_EXTERNALLY,
+		"Referred Externally",
+		"Submitter",
+		("SMS",),
+		"Officer refers the case to an outside office",
+		"Your grievance {0} has been referred to {1}. We will follow it up and keep you informed.",
+		("doc.ticket_number", "doc.external_referral_office"),
+	),
+	(
+		# Routing Matrix N3, at least a day ahead: date, place and what to bring. A sensitive case
+		# gets only its reference and PIN.
+		C.EVENT_FIELD_VISIT_PLANNED,
+		"Field Visit Planned",
+		"Submitter",
+		("SMS",),
+		"Officer plans a field visit",
+		{
+			"text": "A field visit for your grievance {0} is planned on {1} at {2}.",
+			"args": (
+				"doc.ticket_number",
+				PLACEHOLDER_EXPRESSIONS["field_visit_date"],
+				"doc.field_visit_place",
+			),
+			"if": "doc.field_visit_evidence",
+			"then": ("Please bring: {0}.", ("doc.field_visit_evidence",)),
+			"else": ("", ()),
+		},
+		(),
+	),
+	(
 		C.EVENT_REASSIGNMENT_REQUESTED,
 		"Reassignment Requested",
 		"Nodal Officer",

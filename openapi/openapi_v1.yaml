@@ -1185,6 +1185,146 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/EscalateGrievanceRequest'
+  /api/v1/grievances/{ticket_number}/referral:
+    post:
+      tags:
+      - Grievances Core
+      summary: Refer a grievance to an outside office
+      description: 'Record that the case was referred to an office outside the grievance service.
+
+
+        Routing Matrix External Referral (Input regulator, Court, Lender, Roads office and so on) and
+
+        path J8: the case stays open and with its officer, who follows it up until that office replies;
+
+        the submitter is told where it went (timeline and SMS). `office` defaults to the referral the
+
+        grievance type names. A later referral replaces the earlier one on the case; both stay on the
+
+        timeline.'
+      operationId: post_api_v1_grievances_ticket_number_referral
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrievanceActionResultResponse'
+        '400':
+          description: Validation or Bad Input Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '401':
+          description: Unauthorized / Authentication Required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden / Insufficient Role Scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Resource Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+      parameters:
+      - name: ticket_number
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
+      x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.external_referral
+      x-gateway-tier: officer-core
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalReferralRequest'
+  /api/v1/grievances/{ticket_number}/field-visit:
+    post:
+      tags:
+      - Grievances Core
+      summary: Plan a field visit and tell the submitter
+      description: 'Record a planned field visit and tell the submitter the date, place and evidence (N3).
+
+
+        The visit must be at least one day ahead, so the message reaches the submitter in time. A
+
+        sensitive case''s submitter gets only the reference and PIN by SMS; the details are on the
+
+        timeline they open with it. Planning again replaces the visit on the case.'
+      operationId: post_api_v1_grievances_ticket_number_field_visit
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrievanceActionResultResponse'
+        '400':
+          description: Validation or Bad Input Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '401':
+          description: Unauthorized / Authentication Required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden / Insufficient Role Scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Resource Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+      parameters:
+      - name: ticket_number
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
+      x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.field_visit
+      x-gateway-tier: officer-core
+      security:
+      - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FieldVisitRequest'
   /api/v1/grievances/{ticket_number}/reassign/decide:
     post:
       tags:
@@ -12000,6 +12140,49 @@ components:
           nullable: true
       required:
       - reason
+      type: object
+    ExternalReferralRequest:
+      additionalProperties: true
+      properties:
+        office:
+          maxLength: 140
+          type: string
+          default: null
+          description: The outside office. Defaults to the external referral the grievance type names
+          nullable: true
+        reference:
+          maxLength: 140
+          type: string
+          default: null
+          description: That office's reference, if any
+          nullable: true
+        note:
+          maxLength: 1000
+          type: string
+          default: null
+          description: Shown to the submitter on the timeline
+          nullable: true
+      type: object
+    FieldVisitRequest:
+      additionalProperties: true
+      properties:
+        visit_date:
+          description: At least one day ahead (Routing Matrix N3)
+          format: date
+          type: string
+        place:
+          maxLength: 140
+          minLength: 1
+          type: string
+        evidence:
+          maxLength: 500
+          type: string
+          default: null
+          description: What the submitter should bring
+          nullable: true
+      required:
+      - visit_date
+      - place
       type: object
     DecideReassignmentRequest:
       additionalProperties: true
