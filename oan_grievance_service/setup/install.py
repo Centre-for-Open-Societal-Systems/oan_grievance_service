@@ -75,6 +75,9 @@ SYSTEM_ROLES = ("Administrator", "System Manager")
 WORKFLOW_TRANSITIONS = [
 	(C.STATE_SUBMITTED, "Assign", C.STATE_ASSIGNED, SYSTEM_ROLES),
 	(C.STATE_SUBMITTED, "Reject", C.STATE_REJECTED, OFFICER_ROLES),
+	# Intake-only categories, finished by the system as they are filed (`intake.finish_at_intake`).
+	(C.STATE_SUBMITTED, C.ACTION_LOG_AT_INTAKE, C.STATE_CLOSED, SYSTEM_ROLES),
+	(C.STATE_SUBMITTED, C.ACTION_REDIRECT_AT_INTAKE, C.STATE_REJECTED, SYSTEM_ROLES),
 	(C.STATE_ASSIGNED, "In Progress", C.STATE_IN_PROGRESS, OFFICER_ROLES),
 	(C.STATE_ASSIGNED, "Request More Info", C.STATE_MORE_INFO_NEEDED, OFFICER_ROLES),
 	(C.STATE_ASSIGNED, "Resolve", C.STATE_RESOLVED, OFFICER_ROLES),
@@ -308,6 +311,15 @@ RESPONSE_TEMPLATES = [
 # from core Translation records, which are themselves desk-editable. The context key
 # pins the lookup, so rewording the English does not silently orphan the Amharic.
 #
+# The submitter's N5 (escalated): which office now holds the case and by when to expect an answer.
+ESCALATED_FOR_SUBMITTER = {
+	"text": "Your grievance {0} has been escalated and is now handled by {1}.",
+	"args": ("doc.ticket_number", PLACEHOLDER_EXPRESSIONS["department"]),
+	"if": "doc.sla_due_date",
+	"then": ("Expected response by {0}.", (PLACEHOLDER_EXPRESSIONS["sla_due_date"],)),
+	"else": ("", ()),
+}
+
 # (event_code, title, recipient_role, channels, trigger, source_text, format_args)
 NOTIFICATION_EVENTS = [
 	(
@@ -512,6 +524,24 @@ NOTIFICATION_EVENTS = [
 		(),
 	),
 	(
+		# N8 of the Routing Matrix: who looks at the case again, and the new expected date. The
+		# office, never the officer. A sensitive case gets only its reference and PIN
+		# (`notifications.sensitive_submitter_text`).
+		C.EVENT_REOPENED,
+		"Grievance Reopened for Submitter",
+		"Submitter",
+		("SMS",),
+		"Submitter reopens",
+		{
+			"text": "Your grievance {0} has been reopened and will be examined again by {1}.",
+			"args": ("doc.ticket_number", PLACEHOLDER_EXPRESSIONS["department"]),
+			"if": "doc.sla_due_date",
+			"then": ("Expected response by {0}.", (PLACEHOLDER_EXPRESSIONS["sla_due_date"],)),
+			"else": ("", ()),
+		},
+		(),
+	),
+	(
 		C.EVENT_SLA_REMINDER_20,
 		"SLA Reminder 20%",
 		"Assigned Officer",
@@ -557,6 +587,20 @@ NOTIFICATION_EVENTS = [
 		("doc.ticket_number",),
 	),
 	(
+		# N5 of the Routing Matrix, after a missed deadline: the office now holding the case and
+		# the new expected date. Never the officer's name; a sensitive case gets only its
+		# reference and PIN (`notifications.sensitive_submitter_text`).
+		C.EVENT_SLA_BREACH,
+		"SLA Breached for Submitter",
+		"Submitter",
+		# SMS only: translations are keyed by event and channel, and the officer's breach notice
+		# already holds this event's Email and System Notification.
+		("SMS",),
+		"SLA deadline passed",
+		ESCALATED_FOR_SUBMITTER,
+		(),
+	),
+	(
 		C.EVENT_MANUAL_ESCALATION,
 		"Manual Escalation",
 		"Department Head",
@@ -564,6 +608,38 @@ NOTIFICATION_EVENTS = [
 		"Submitter triggers escalation",
 		"Grievance {0} has been escalated by the submitter.",
 		("doc.ticket_number",),
+	),
+	(
+		# Routing Matrix External Referral / J8: the submitter is told where the case went. It stays
+		# open with its officer until that office replies.
+		C.EVENT_REFERRED_EXTERNALLY,
+		"Referred Externally",
+		"Submitter",
+		("SMS",),
+		"Officer refers the case to an outside office",
+		"Your grievance {0} has been referred to {1}. We will follow it up and keep you informed.",
+		("doc.ticket_number", "doc.external_referral_office"),
+	),
+	(
+		# Routing Matrix N3, at least a day ahead: date, place and what to bring. A sensitive case
+		# gets only its reference and PIN.
+		C.EVENT_FIELD_VISIT_PLANNED,
+		"Field Visit Planned",
+		"Submitter",
+		("SMS",),
+		"Officer plans a field visit",
+		{
+			"text": "A field visit for your grievance {0} is planned on {1} at {2}.",
+			"args": (
+				"doc.ticket_number",
+				PLACEHOLDER_EXPRESSIONS["field_visit_date"],
+				"doc.field_visit_place",
+			),
+			"if": "doc.field_visit_evidence",
+			"then": ("Please bring: {0}.", ("doc.field_visit_evidence",)),
+			"else": ("", ()),
+		},
+		(),
 	),
 	(
 		C.EVENT_REASSIGNMENT_REQUESTED,

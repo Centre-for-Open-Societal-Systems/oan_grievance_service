@@ -30,7 +30,8 @@ def get_service_categories(department: str | None = None) -> list[dict]:
 
 	With a `department` (its canonical id), only the categories that department has a staffed
 	desk for. Without one, the fallback category is always listed too: it is where a case with
-	no better home goes.
+	no better home goes. So are the intake-only categories (Not a grievance, Out of scope), which
+	are finished as they are filed and need no desk. A category that is not active is never listed.
 	"""
 	names = {
 		category
@@ -39,6 +40,8 @@ def get_service_categories(department: str | None = None) -> list[dict]:
 	}
 	if not department:
 		names.add(C.FALLBACK_SERVICE_CATEGORY)
+		# Finished at intake, so they need no desk (staging fix list B4).
+		names.update(C.INTAKE_ONLY_CATEGORIES)
 	return frappe.get_all(
 		"Grievance Service Category",
 		filters={"is_active": 1, "name": ["in", sorted(names)]},
@@ -382,18 +385,46 @@ def get_status_options() -> list[dict]:
 	return _status_cards()
 
 
-def public_status(workflow_status: str | None) -> str:
+# Shown instead of the stage while an escalated case waits on an officer. Not a workflow state
+# and not a queue card: the `escalated` flag stays the record, and the `escalated` list filter
+# finds these cases.
+STATUS_ESCALATED = "Escalated"
+_ESCALATED_SHOWN_IN = frozenset({C.STATE_ASSIGNED, C.STATE_REOPENED, C.STATE_IN_PROGRESS})
+
+
+def public_status(workflow_status: str | None, escalated: bool = False) -> str:
 	"""The queue status a workflow state is shown as.
 
 	Unknown open states are In Progress. Assigned maps to itself for staff and to
-	In Progress for submitters (who do not get an Assigned KPI card).
+	In Progress for submitters (who do not get an Assigned KPI card). An `escalated` case is
+	shown as Escalated while it waits on an officer (Assigned, Reopened, In Progress); while it
+	waits on the submitter, or once it is decided, it shows its stage.
 	"""
 	if not workflow_status:
 		return ""
+	if escalated and workflow_status in _ESCALATED_SHOWN_IN:
+		return STATUS_ESCALATED
 	canonical = _canonical_status(workflow_status)
 	if canonical == "Assigned" and not is_staff():
 		return "In Progress"
 	return canonical or "In Progress"
+
+
+def case_status(case) -> str:
+	"""`public_status` of a Grievance, or of a row with its `status` and `escalated`."""
+	return public_status(case.get("status"), bool(case.get("escalated")))
+
+
+def currently_escalated(case) -> bool:
+	"""Whether an escalated case is still open, which is what a response's `escalated` reports.
+
+	The stored flag stays set once a case is decided, so reports and the ticket export can say it
+	was escalated (`was_escalated` in a response). A Resolved, Closed, Rejected or Duplicate case is
+	no longer in escalation and shows no Escalated badge.
+	"""
+	from oan_grievance_service.services import sla
+
+	return bool(case.get("escalated")) and sla.sla_category_of(case.get("status")) != sla.STOPPED
 
 
 def expand_status_filter(values: list[str]) -> list[str] | None:

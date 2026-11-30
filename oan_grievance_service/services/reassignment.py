@@ -17,10 +17,9 @@ from frappe import _
 
 from oan_grievance_service.grievance_access_control.doctype.grievance_rbac_assignment.grievance_rbac_assignment import (
 	department_head_of,
-	get_subordinate_officers,
 	query_active_officer_assignments,
 )
-from oan_grievance_service.permissions import is_department_head, is_unrestricted
+from oan_grievance_service.permissions import is_department_head, is_unrestricted, oversees_officer
 from oan_grievance_service.services import audit, notifications
 from oan_grievance_service.services import constants as C
 from oan_grievance_service.services.routing import (
@@ -125,19 +124,20 @@ def may_decide(user, grievance, request) -> bool:
 	):
 		return True
 	target_dept = target_department(grievance, request)
-	if target_dept == grievance.assigned_dept and _hands_down_to_subordinate(user, request):
+	if target_dept == grievance.assigned_dept and _hands_down_to_subordinate(user, grievance, request):
 		return True
 	return is_department_head(
 		user, target_dept, grievance.administrative_area, category=target_category(grievance, request)
 	)
 
 
-def _hands_down_to_subordinate(user, request) -> bool:
-	"""Whether the request names an officer who reports to `user`, directly or further down."""
+def _hands_down_to_subordinate(user, grievance, request) -> bool:
+	"""Whether the request names an officer below `user` on a desk of theirs covering the case
+	(`permissions.desk_teams`: the desk, not a reporting line from another desk)."""
 	for r in getattr(request, "changes", None) or []:
 		if getattr(r, "fieldname", None) == "assigned_to":
 			officer = r.new_value
-			return bool(officer) and officer != user and officer in get_subordinate_officers(user)
+			return bool(officer) and officer != user and oversees_officer(user, officer, grievance)
 	return False
 
 
@@ -470,6 +470,14 @@ def on_applied(grievance, request):
 
 	officer_row = next((r for r in changes if getattr(r, "fieldname", None) == "assigned_to"), None)
 	dept_row = next((r for r in changes if getattr(r, "fieldname", None) == "assigned_dept"), None)
+
+	if officer_row and officer_row.new_value and "service_category" not in changed:
+		# Handed to another level: the case runs on that level's SLA days, as an escalation does.
+		# A category change has already restarted the window on the new assignee's level.
+		old_rung = sla.rung_on_case(officer_row.old_value, grievance) if officer_row.old_value else None
+		new_rung = sla.rung_on_case(officer_row.new_value, grievance)
+		if new_rung and new_rung != old_rung:
+			sla.start_level_window(grievance, new_rung)
 
 	if officer_row and officer_row.new_value:
 		if officer_row.new_value != request.decided_by:

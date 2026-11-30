@@ -35,6 +35,21 @@ STATE_REJECTED = "Rejected"
 # the case is worked (services/duplicates.py).
 STATE_DUPLICATE = "Duplicate"
 
+# The Routing Matrix's intake-only rows (staging fix list B4). A filing in one of these
+# categories is finished at intake and never routed: a suggestion, query or positive feedback
+# is logged and closed; a staff matter (promotion, salary, training) is redirected to the Staff
+# HR procedure and closed as not accepted. Matched by category name, like the fallback category.
+CATEGORY_NOT_A_GRIEVANCE = "Not a grievance"
+CATEGORY_OUT_OF_SCOPE = "Out of scope"
+ACTION_LOG_AT_INTAKE = "Log at Intake"
+ACTION_REDIRECT_AT_INTAKE = "Redirect at Intake"
+INTAKE_ONLY_CATEGORIES = {
+	CATEGORY_NOT_A_GRIEVANCE: ACTION_LOG_AT_INTAKE,
+	CATEGORY_OUT_OF_SCOPE: ACTION_REDIRECT_AT_INTAKE,
+}
+# Where an out-of-scope filing is sent when its type names no external office.
+OUT_OF_SCOPE_REFERRAL = "Staff HR procedure"
+
 
 # Organisation (NGO / FPO / Cooperative) verification lifecycle. Held on Grievance
 # Organization.verification_status; services/organization.py owns the legal moves.
@@ -83,6 +98,10 @@ EVENT_MANUAL_ESCALATION = "manual_escalation"
 EVENT_REASSIGNMENT_REQUESTED = "reassignment_requested"
 EVENT_ANONYMITY_DISCLOSURE_REQUESTED = "anonymity_disclosure_requested"
 EVENT_DEADLINE_EXTENDED = "deadline_extended"
+# An officer referred the case to an office outside the grievance service (Routing Matrix
+# External Referral and J8), and planned a field visit (N3). Staging fix list B11.
+EVENT_REFERRED_EXTERNALLY = "referred_externally"
+EVENT_FIELD_VISIT_PLANNED = "field_visit_planned"
 # The link and PIN a sensitive anonymous case's submitter opens it with (STG-518), sent once at
 # filing, or once by the backfill for a case filed before the feature. The text is built in
 # services/guest_access.py, never from the Notification's template.
@@ -120,7 +139,10 @@ EVENT_EC_ID = {
 DEFAULT_SLA_DAYS = 7
 # State timers the Grievance Deferral Policy starts with: (state, hours, on_expiry).
 DEFAULT_STATE_TIMERS = (
-	(STATE_RESOLVED, 7 * 24, "Auto Close"),
+	# The confirmation window: the submitter may reopen (appeal) a decision for 30 days (Routing
+	# Matrix, "Appeal and reinvestigation"). Patch `lengthen_confirmation_window` moves sites that
+	# kept the old 7-day default.
+	(STATE_RESOLVED, 30 * 24, "Auto Close"),
 	(STATE_MORE_INFO_NEEDED, 7 * 24, "Auto Close"),
 )
 # Reminder thresholds as a percentage of the SLA window, and the event each one sends.

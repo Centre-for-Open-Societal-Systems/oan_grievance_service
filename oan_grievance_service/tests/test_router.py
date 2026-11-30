@@ -649,7 +649,8 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 			method="POST",
 			data={
 				"action": "Reject",
-				"reason": "Out of scope",
+				# A rejection needs at least 20 characters (staging fix list B10).
+				"reason": "Out of scope for this service",
 				"note": "Audit note on status change",
 				"internal_notes": "Private officer timeline note",
 			},
@@ -663,7 +664,7 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 			order_by="creation desc",
 			limit=1,
 		)[0]
-		self.assertEqual(hist_row["reason"], "Out of scope")
+		self.assertEqual(hist_row["reason"], "Out of scope for this service")
 		self.assertEqual(hist_row["notes"], "Audit note on status change")
 		internal_tl = frappe.get_all(
 			"Grievance Timeline",
@@ -1341,3 +1342,59 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 		# An unconfigured level throws VALIDATION_ERROR 400
 		res_bad = frappe.api.handle(make_test_request("/api/v1/officers?level=L99", method="GET"))
 		self.assertEqual(res_bad.status_code, 400)
+
+	def test_submit_falls_back_to_profile_area_and_unit(self):
+		"""Submit uses the submitter profile's administrative_area and administrative_unit when omitted."""
+		from oan_grievance_service.api.v1 import grievance as grievance_api
+		from oan_grievance_service.services import ticket_number as tn
+		from oan_grievance_service.tests.fixtures import (
+			a_grievance_type,
+			a_leaf_area,
+			a_service_category,
+			a_submitter_type,
+			a_user_with_role,
+		)
+
+		profile_area = a_leaf_area()
+		explicit_area = a_leaf_area()
+		category = a_service_category()
+		grievance_type = a_grievance_type()
+		submitter_user = a_user_with_role("Grievance Submitter", "area_fallback")
+		frappe.get_doc(
+			{
+				"doctype": "Grievance Submitter Profile",
+				"user": submitter_user,
+				"submitter_type": a_submitter_type(),
+				"submitter_name": "Profile Area Farmer",
+				"contact_mobile": "+251911223344",
+				"administrative_area": profile_area,
+				"administrative_unit": "Kebele 04",
+				"active": 1,
+			}
+		).insert(ignore_permissions=True)
+
+		frappe.set_user(submitter_user)
+		try:
+			fallback_res = grievance_api.submit(
+				service_category=category,
+				grievance_type=grievance_type,
+				description="Irrigation canal blocked near the eastern plot.",
+			)
+			self.assertEqual(fallback_res.get("status"), "success", fallback_res)
+			fallback_doc = frappe.get_doc("Grievance", tn.normalize(fallback_res["data"]["ticket_number"]))
+			self.assertEqual(fallback_doc.administrative_area, profile_area)
+			self.assertEqual(fallback_doc.administrative_unit, "Kebele 04")
+
+			explicit_res = grievance_api.submit(
+				service_category=category,
+				grievance_type=grievance_type,
+				administrative_area=explicit_area,
+				administrative_unit="Kebele 09",
+				description="Seed delivery delayed for the main planting season.",
+			)
+			self.assertEqual(explicit_res.get("status"), "success", explicit_res)
+			explicit_doc = frappe.get_doc("Grievance", tn.normalize(explicit_res["data"]["ticket_number"]))
+			self.assertEqual(explicit_doc.administrative_area, explicit_area)
+			self.assertEqual(explicit_doc.administrative_unit, "Kebele 09")
+		finally:
+			frappe.set_user("Administrator")

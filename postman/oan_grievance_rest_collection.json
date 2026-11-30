@@ -3336,80 +3336,6 @@
       "response": []
     },
     {
-      "name": "10. Escalate Grievance",
-      "event": [
-        {
-          "listen": "prerequest",
-          "script": {
-            "exec": [
-              "var ticket = pm.environment.get(\"ticket_number\") || pm.collectionVariables.get(\"ticket_number\");",
-              "var token = pm.environment.get(\"access_token\") || pm.collectionVariables.get(\"access_token\");",
-              "",
-              "if (!ticket) {",
-              "    console.warn(\"[Pre-request] 'ticket_number' is empty.\");",
-              "}",
-              "if (!token) {",
-              "    console.warn(\"[Pre-request] 'access_token' is missing.\");",
-              "}"
-            ],
-            "type": "text/javascript"
-          }
-        },
-        {
-          "listen": "test",
-          "script": {
-            "exec": [
-              "pm.test(\"Status code is 200 or 400 (validates SLA window)\", function () {",
-              "    pm.expect([200, 400]).to.include(pm.response.code);",
-              "});",
-              "",
-              "var jsonData = pm.response.json();",
-              "if (pm.response.code === 200) {",
-              "    var data = (jsonData.message && jsonData.message.data) ? jsonData.message.data : (jsonData.data || jsonData);",
-              "    pm.test(\"Escalation response confirmed\", function () {",
-              "        pm.expect(data).to.have.property(\"ticket_number\");",
-              "        pm.expect(data).to.have.property(\"escalated\");",
-              "        pm.expect(data.escalated).to.be.true;",
-              "    });",
-              "} else {",
-              "    var envelope = jsonData.message || jsonData;",
-              "    pm.test(\"Returns validation error for premature escalation\", function () {",
-              "        pm.expect(envelope.code).to.eql(\"VALIDATION_ERROR\");",
-              "    });",
-              "}"
-            ],
-            "type": "text/javascript"
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n    \"ticket_number\": \"{{ticket_number}}\",\n    \"reason\": \"SLA window elapsed without preliminary response or status update from the department.\"\n}"
-        },
-        "url": {
-          "raw": "{{base_url}}/v1/grievances/{{ticket_number}}/escalate",
-          "host": [
-            "{{base_url}}"
-          ],
-          "path": [
-            "v1",
-            "grievances",
-            "{{ticket_number}}",
-            "escalate"
-          ]
-        }
-      },
-      "response": []
-    },
-    {
       "name": "11. Close Case (confirm resolution)",
       "event": [
         {
@@ -7098,6 +7024,104 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"note\": \"Sample value\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Refer a grievance to an outside office",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response contains success envelope\", function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('status');",
+                  "    pm.expect(jsonData.status).to.eql('success');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/grievances/{{ticket_number}}/referral",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "grievances",
+                "{{ticket_number}}",
+                "referral"
+              ]
+            },
+            "description": "Record that the case was referred to an office outside the grievance service.\n\nRouting Matrix External Referral (Input regulator, Court, Lender, Roads office and so on) and\npath J8: the case stays open and with its officer, who follows it up until that office replies;\nthe submitter is told where it went (timeline and SMS). `office` defaults to the referral the\ngrievance type names. A later referral replaces the earlier one on the case; both stay on the\ntimeline.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"office\": \"Sample value\",\n  \"reference\": \"Sample value\",\n  \"note\": \"Sample value\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Plan a field visit and tell the submitter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response contains success envelope\", function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('status');",
+                  "    pm.expect(jsonData.status).to.eql('success');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/grievances/{{ticket_number}}/field-visit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "grievances",
+                "{{ticket_number}}",
+                "field-visit"
+              ]
+            },
+            "description": "Record a planned field visit and tell the submitter the date, place and evidence (N3).\n\nThe visit must be at least one day ahead, so the message reaches the submitter in time. A\nsensitive case's submitter gets only the reference and PIN by SMS; the details are on the\ntimeline they open with it. Planning again replaces the visit on the case.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"visit_date\": \"Sample value\",\n  \"place\": \"Sample value\",\n  \"evidence\": \"Sample value\"\n}"
             }
           },
           "response": []
