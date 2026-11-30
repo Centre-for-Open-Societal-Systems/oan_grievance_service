@@ -461,6 +461,36 @@ def state_timer(state):
 	return (row.hours, row.on_expiry) if row else None
 
 
+def reopen_deadline(grievance):
+	"""When the submitter's window to reopen a Resolved case ends, or None for another state.
+
+	The Resolved state's timer deadline when the case has one. Otherwise the last resolution plus
+	the timer's hours, or plus the default window when the site has no Resolved timer: the window
+	holds even if the auto-close sweep is late or was never configured.
+	"""
+	if grievance.get("workflow_state") != C.STATE_RESOLVED:
+		return None
+	if grievance.get("state_deadline"):
+		return get_datetime(grievance.state_deadline)
+	resolved_at = frappe.db.get_value(
+		"Grievance Status History",
+		{"grievance": grievance.name, "to_status": C.STATE_RESOLVED},
+		"timestamp",
+		order_by="timestamp desc, creation desc",
+	)
+	if not resolved_at:
+		return None
+	timer = state_timer(C.STATE_RESOLVED)
+	hours = timer[0] if timer else next(h for s, h, _e in C.DEFAULT_STATE_TIMERS if s == C.STATE_RESOLVED)
+	return add_to_date(get_datetime(resolved_at), hours=hours)
+
+
+def reopen_window_closed(grievance) -> bool:
+	"""Whether a Resolved case can no longer be reopened (`reopen_deadline` has passed)."""
+	deadline = reopen_deadline(grievance)
+	return bool(deadline and deadline < now_datetime())
+
+
 def arm_state_timer(grievance, state):
 	"""Stamp when the case's new state runs out, or clear the previous state's deadline."""
 	timer = state_timer(state)

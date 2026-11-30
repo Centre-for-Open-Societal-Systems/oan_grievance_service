@@ -925,6 +925,8 @@ def _get_available_actions_for_user(doc):
 			continue
 		if act in ("Assign", duplicates.ACTION_CONFIRM):
 			continue
+		if act == "Reopen" and sla.reopen_window_closed(doc):
+			continue
 		result.append(
 			{
 				"action": act,
@@ -1319,6 +1321,14 @@ def action(
 		)
 	if matching_action == "Reject":
 		_check_rejection_length(reason, action_taken, resolution_summary)
+	if matching_action == "Reopen" and sla.reopen_window_closed(doc):
+		frappe.throw(
+			_("The window to reopen this grievance ended on {0}.").format(
+				frappe.utils.format_datetime(sla.reopen_deadline(doc), "yyyy-MM-dd")
+			),
+			frappe.ValidationError,
+			title=_("Reopen Window Closed"),
+		)
 
 	# Files are checked before the move so a bad one refuses the whole request.
 	from oan_grievance_service.api.v1.attachment import prepare_uploads, store_uploads

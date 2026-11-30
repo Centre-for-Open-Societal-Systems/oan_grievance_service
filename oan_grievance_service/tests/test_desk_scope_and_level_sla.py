@@ -521,6 +521,50 @@ class TestRejectionLength(_Base):
 		self.assertEqual(frappe.db.get_value("Grievance", self.doc.name, "workflow_state"), C.STATE_REJECTED)
 
 
+class TestReopenWindow(_Base):
+	"""Staging fix list B6: a resolution older than the window cannot be reopened, whatever the
+	auto-close sweep has or has not done yet."""
+
+	def setUp(self):
+		super().setUp()
+		dept, category = a_unique_department("Win"), a_category()
+		self.l1 = self.officer("l1")
+		_desk(dept, category, [(self.l1, L1, None)])
+		self.doc = self.case(category, dept, self.l1)
+		frappe.set_user(self.l1)
+		try:
+			lifecycle.transition(self.doc, "Resolve", reason="Looked into it and fixed it.")
+		finally:
+			frappe.set_user("Administrator")
+
+	def backdate_resolution(self, days):
+		frappe.db.set_value("Grievance", self.doc.name, "state_deadline", None)
+		resolved = frappe.db.get_value(
+			"Grievance Status History", {"grievance": self.doc.name, "to_status": C.STATE_RESOLVED}, "name"
+		)
+		frappe.db.set_value(
+			"Grievance Status History", resolved, "timestamp", frappe.utils.add_days(now_datetime(), -days)
+		)
+		self.doc.reload()
+
+	def offered(self):
+		return {row["action"] for row in grievance_api._get_available_actions_for_user(self.doc)}
+
+	def test_a_resolution_31_days_old_cannot_be_reopened(self):
+		self.backdate_resolution(31)
+		self.assertTrue(sla.reopen_window_closed(self.doc))
+		self.assertNotIn("Reopen", self.offered())
+		with _keep_transaction():
+			res = grievance_api.action(self.doc.name, action="Reopen", reason="Still not fixed.")
+		self.assertEqual(res["code"], "VALIDATION_ERROR", res)
+		self.assertEqual(frappe.db.get_value("Grievance", self.doc.name, "workflow_state"), C.STATE_RESOLVED)
+
+	def test_a_resolution_29_days_old_can_still_be_reopened(self):
+		self.backdate_resolution(29)
+		self.assertFalse(sla.reopen_window_closed(self.doc))
+		self.assertIn("Reopen", self.offered())
+
+
 class TestConfirmationWindow(FrappeTestCase):
 	"""Second report: the reopen (appeal) window is 30 days, as the catalogue says."""
 
