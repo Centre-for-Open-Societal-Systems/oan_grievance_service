@@ -649,7 +649,8 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 			method="POST",
 			data={
 				"action": "Reject",
-				"reason": "Out of scope",
+				# A rejection needs at least 20 characters (staging fix list B10).
+				"reason": "Out of scope for this service",
 				"note": "Audit note on status change",
 				"internal_notes": "Private officer timeline note",
 			},
@@ -663,7 +664,7 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 			order_by="creation desc",
 			limit=1,
 		)[0]
-		self.assertEqual(hist_row["reason"], "Out of scope")
+		self.assertEqual(hist_row["reason"], "Out of scope for this service")
 		self.assertEqual(hist_row["notes"], "Audit note on status change")
 		internal_tl = frappe.get_all(
 			"Grievance Timeline",
