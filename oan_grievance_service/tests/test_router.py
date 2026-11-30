@@ -1348,6 +1348,7 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 		from oan_grievance_service.api.v1 import grievance as grievance_api
 		from oan_grievance_service.services import ticket_number as tn
 		from oan_grievance_service.tests.fixtures import (
+			a_grievance_type,
 			a_leaf_area,
 			a_service_category,
 			a_submitter_type,
@@ -1357,6 +1358,7 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 		profile_area = a_leaf_area()
 		explicit_area = a_leaf_area()
 		category = a_service_category()
+		grievance_type = a_grievance_type()
 		submitter_user = a_user_with_role("Grievance Submitter", "area_fallback")
 		frappe.get_doc(
 			{
@@ -1375,6 +1377,7 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 		try:
 			fallback_res = grievance_api.submit(
 				service_category=category,
+				grievance_type=grievance_type,
 				description="Irrigation canal blocked near the eastern plot.",
 			)
 			self.assertEqual(fallback_res.get("status"), "success", fallback_res)
@@ -1384,6 +1387,7 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 
 			explicit_res = grievance_api.submit(
 				service_category=category,
+				grievance_type=grievance_type,
 				administrative_area=explicit_area,
 				administrative_unit="Kebele 09",
 				description="Seed delivery delayed for the main planting season.",
