@@ -54,6 +54,7 @@ from oan_grievance_service.api.v1._options import (
 )
 from oan_grievance_service.api.v1._schemas import (
 	INTERNAL_NOTE_MAX,
+	REJECTION_COMMENT_MIN,
 	ActionTaken,
 	Body,
 	DecisionRequest,
@@ -886,6 +887,29 @@ ACTIONS_REQUIRING_REASON = {
 ACTIONS_REQUIRING_RATING = {"Close Case"}
 
 
+def _check_rejection_length(reason, action_taken=None, resolution_summary=None):
+	"""A rejection explains itself in at least REJECTION_COMMENT_MIN characters (UC-VAL-059).
+
+	Sent in two parts, each part must reach it; sent as one text, the text must. A rejection
+	ends the case, so a one-word reason is not enough for the submitter.
+	"""
+	parts = (
+		[(_("Action taken"), action_taken), (_("Resolution summary"), resolution_summary)]
+		if action_taken is not None or resolution_summary is not None
+		else [(_("Reason"), reason)]
+	)
+	for label, text in parts:
+		length = len((text or "").strip())
+		if length < REJECTION_COMMENT_MIN:
+			frappe.throw(
+				_("{0} must be at least {1} characters (currently {2}).").format(
+					label, REJECTION_COMMENT_MIN, length
+				),
+				frappe.ValidationError,
+				title=_("Reason Too Short"),
+			)
+
+
 def _get_available_actions_for_user(doc):
 	"""List actions available to the current user on this grievance with localized labels."""
 	if not permissions.has_grievance_permission(doc, "write"):
@@ -1293,6 +1317,8 @@ def action(
 			frappe.ValidationError,
 			title=_("Reason Required"),
 		)
+	if matching_action == "Reject":
+		_check_rejection_length(reason, action_taken, resolution_summary)
 
 	# Files are checked before the move so a bad one refuses the whole request.
 	from oan_grievance_service.api.v1.attachment import prepare_uploads, store_uploads

@@ -442,6 +442,35 @@ class TestEscalatedFlagInResponses(_Base):
 		self.assertEqual((state["escalated"], state["was_escalated"]), (False, True))
 
 
+class TestRejectionLength(_Base):
+	"""Staging fix list B10: a rejection explains itself in at least 20 characters (UC-VAL-059)."""
+
+	def setUp(self):
+		super().setUp()
+		self.dept, self.category = a_unique_department("Rej"), a_category()
+		self.l1 = self.officer("l1")
+		_desk(self.dept, self.category, [(self.l1, L1, None)])
+		self.doc = self.case(self.category, self.dept, self.l1)
+
+	def reject(self, **text):
+		with _keep_transaction():
+			return grievance_api.action(self.doc.name, action="Reject", **text)
+
+	def test_nineteen_characters_are_refused_in_either_form(self):
+		short = "x" * 19
+		for text in ({"reason": short}, {"action_taken": short, "resolution_summary": short}):
+			res = self.reject(**text)
+			self.assertEqual(res["code"], "VALIDATION_ERROR", res)
+			self.assertIn("(currently 19)", res["message"])
+		self.assertEqual(frappe.db.get_value("Grievance", self.doc.name, "workflow_state"), C.STATE_ASSIGNED)
+
+	def test_twenty_characters_reject_the_case(self):
+		enough = "y" * 20
+		res = self.reject(action_taken=enough, resolution_summary=enough)
+		self.assertEqual(res["status"], "success", res)
+		self.assertEqual(frappe.db.get_value("Grievance", self.doc.name, "workflow_state"), C.STATE_REJECTED)
+
+
 class TestConfirmationWindow(FrappeTestCase):
 	"""Second report: the reopen (appeal) window is 30 days, as the catalogue says."""
 
