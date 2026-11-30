@@ -2312,32 +2312,23 @@ def options(
 	    grievance_types: Active grievance types (optionally filtered by service_category)
 	    submission_channels: Active intake channels
 	    officers: Active officers under the specified department and/or service category (staff only, present only if either is passed)
-	    can_change_category: With `ticket_number`, for staff: whether the caller may move the case to
-	        another category (administrators, and the fallback desk triaging it)
 
 	With `ticket_number` the officers are the assignees that case can be reassigned to: only
 	officers whose region covers the case's administrative area (the case's own area wins over
 	`administrative_area`), in the case's category unless another is named, and never the
-	category admin (the top rung), who is not an assignee for a reassignment. For an officer
-	who is not an administrator they are only the officers in line for the caller
-	(`reassignment.officer_move_limits`): the next level up, which may be the category admin,
-	and the officers below the caller on a desk covering the case. Any other pick waits for
-	the receiving head's approval.
+	category admin (the top rung), who is not an assignee for a reassignment.
 	"""
 	cat = service_category or category
 	exclude_role_levels = None
-	move_limits = None
 	if ticket_number and permissions.is_staff():
 		from oan_grievance_service.grievance_access_control.doctype.grievance_rbac_assignment.grievance_rbac_assignment import (
 			top_rung,
 		)
-		from oan_grievance_service.services import reassignment
 
 		case = _load(ticket_number, ptype="read")
 		administrative_area = case.administrative_area
 		cat = cat or case.service_category
-		move_limits = reassignment.officer_move_limits(case, frappe.session.user)
-		exclude_role_levels = {top_rung()} - {None} if move_limits is None else None
+		exclude_role_levels = {top_rung()} - {None}
 	# One lookup serves both lists, so a short name works for either. An unknown department
 	# matches nothing: no categories and no officers, and no further queries.
 	department_id = find_department(department)
@@ -2360,10 +2351,5 @@ def options(
 			exclude_user=frappe.session.user,
 			exclude_role_levels=exclude_role_levels,
 		)
-		if move_limits is not None:
-			data["officers"] = [off for off in data["officers"] if off["user_id"] in move_limits]
-	if ticket_number and permissions.is_staff():
-		# Whether the reassign form may offer another category or department for this case.
-		data["can_change_category"] = move_limits is None
 
 	return success_response(data=data, message=_("Grievance options fetched successfully"))

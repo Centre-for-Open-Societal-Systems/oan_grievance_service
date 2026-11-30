@@ -21,7 +21,7 @@ from oan_grievance_service.grievance_access_control.doctype.grievance_rbac_assig
 	home_seat,
 )
 from oan_grievance_service.services import constants as C
-from oan_grievance_service.services import dashboard, lifecycle, reassignment, sla
+from oan_grievance_service.services import dashboard, lifecycle, sla
 from oan_grievance_service.setup import install
 from oan_grievance_service.tests.fixtures import a_grievance, a_unique_department, a_user_with_role
 from oan_grievance_service.tests.test_category_assignment import _keep_transaction
@@ -167,114 +167,6 @@ class TestDeskTeams(_Base):
 		self.assertEqual(
 			[(c.service_category, c.assigned_dept) for c in team], [(self.credit, self.credit_dept)]
 		)
-
-
-class TestOfficerHandover(_Base):
-	"""Item 6: an officer keeps the category; the next level up, or down, is in line, and any other
-	pick waits for the receiving head."""
-
-	def setUp(self):
-		super().setUp()
-		self.dept, self.category = a_unique_department("Hand"), a_category()
-		self.other_category = a_category()
-		# One type, so a move to the category needs no type named.
-		self.type_of(self.other_category)
-		self.user = {level: self.officer(level.split("_")[0]) for level in (L1, L2, L3, L4)}
-		self.peer_l2 = self.officer("peer")
-		_desk(
-			self.dept,
-			self.category,
-			[
-				(self.user[L1], L1, None),
-				(self.user[L2], L2, None),
-				(self.peer_l2, L2, None),
-				(self.user[L3], L3, None),
-				(self.user[L4], L4, None),
-			],
-		)
-		_desk(self.dept, self.other_category, [(self.user[L1], L1, None)])
-
-	def reassign_as(self, user, **targets):
-		frappe.set_user(user)
-		try:
-			with _keep_transaction():
-				return grievance_api.reassign(self.doc.name, **targets)
-		finally:
-			frappe.set_user("Administrator")
-
-	def test_next_level_is_every_officer_on_the_rung_above(self):
-		self.doc = self.case(self.category, self.dept, self.user[L1])
-		self.assertEqual(reassignment.next_level_officers(self.doc), {self.user[L2], self.peer_l2})
-
-	def test_a_pick_out_of_line_always_waits_for_the_head(self):
-		"""Skipping a level is not refused, but never applies directly, even on a desk that needs
-		no approval."""
-		frappe.db.set_value(
-			"Grievance RBAC Assignment",
-			{"department_scope": self.dept, "category_scope": self.category},
-			"reassignment_requires_approval",
-			0,
-		)
-		self.doc = self.case(self.category, self.dept, self.user[L1])
-		res = self.reassign_as(self.user[L1], target_officer=self.user[L3], target_department=self.dept)
-		self.assertEqual(res["status"], "success", res)
-		self.assertEqual(frappe.db.get_value("Grievance", self.doc.name, "assigned_to"), self.user[L1])
-		pending = frappe.db.get_value(
-			"Grievance Change Request", {"grievance": self.doc.name, "status": "Pending"}, "pending_with"
-		)
-		self.assertEqual(pending, self.user[L4])
-
-	def test_the_next_level_up_is_in_line(self):
-		frappe.db.set_value(
-			"Grievance RBAC Assignment",
-			{"department_scope": self.dept, "category_scope": self.category},
-			"reassignment_requires_approval",
-			0,
-		)
-		self.doc = self.case(self.category, self.dept, self.user[L1])
-		res = self.reassign_as(self.user[L1], target_officer=self.peer_l2, target_department=self.dept)
-		self.assertEqual(res["status"], "success", res)
-		self.assertEqual(frappe.db.get_value("Grievance", self.doc.name, "assigned_to"), self.peer_l2)
-
-	def test_an_officer_cannot_change_the_category(self):
-		self.doc = self.case(self.category, self.dept, self.user[L1])
-		res = self.reassign_as(self.user[L1], target_category=self.other_category)
-		self.assertEqual(res["code"], "PERMISSION_DENIED", res)
-		self.assertEqual(frappe.db.get_value("Grievance", self.doc.name, "service_category"), self.category)
-
-	def test_an_administrator_still_moves_anything(self):
-		self.doc = self.case(self.category, self.dept, self.user[L1])
-		admin = a_user_with_role(C.ROLE_ADMIN, "admin")
-		res = self.reassign_as(admin, target_category=self.other_category)
-		self.assertEqual(res["status"], "success", res)
-
-	def test_a_senior_may_pass_a_case_down_a_junior_may_not_pass_it_sideways(self):
-		self.doc = self.case(self.category, self.dept, self.user[L3])
-		self.assertIn(self.user[L1], reassignment.officer_move_limits(self.doc, self.user[L4]))
-		self.assertIn(self.user[L1], reassignment.officer_move_limits(self.doc, self.user[L3]))
-		self.doc = self.case(self.category, self.dept, self.user[L2])
-		self.assertNotIn(self.peer_l2, reassignment.officer_move_limits(self.doc, self.user[L2]))
-
-	def test_the_picker_offers_the_next_level_and_those_below(self):
-		self.doc = self.case(self.category, self.dept, self.user[L2])
-		frappe.set_user(self.user[L2])
-		try:
-			data = grievance_api.options(ticket_number=self.doc.name)["data"]
-		finally:
-			frappe.set_user("Administrator")
-		# L3 is next and L1 is below; not the peer beside them, nor the category admin above L3.
-		self.assertEqual({o["user_id"] for o in data["officers"]}, {self.user[L3], self.user[L1]})
-		self.assertFalse(data["can_change_category"])
-		self.assertTrue(grievance_api.options(ticket_number=self.doc.name)["data"]["can_change_category"])
-
-	def test_the_category_admin_is_offered_when_they_are_next(self):
-		self.doc = self.case(self.category, self.dept, self.user[L3])
-		frappe.set_user(self.user[L3])
-		try:
-			officers = grievance_api.options(ticket_number=self.doc.name)["data"]["officers"]
-		finally:
-			frappe.set_user("Administrator")
-		self.assertIn(self.user[L4], {o["user_id"] for o in officers})
 
 
 class TestLevelSLA(_Base):

@@ -101,15 +101,6 @@ flowchart TD
 - **Category Admin (`department_head` rung):** Evaluated dynamically as the officer holding the top active leadership rank covering the target department and the grievance's administrative jurisdiction.
 - **Self-Approval Prohibition:** A requester can never approve their own pending change request, ensuring separation of duties.
 
-### 4. What an Officer May Move (`reassignment.officer_move_limits`)
-
-Checked on every reassignment request, alongside the approval route above:
-
-- **Category:** only an unrestricted administrator moves a case to another category. The one exception is the fallback ("Other") desk, whose officers triage a case still in the fallback category to its real one. Any other officer is refused (403); a misfiled case goes to an administrator. A department move stays open to officers, decided by the receiving head.
-- **In line:** the officers in line for a case are those on the next rung above its holder who can take it now (`next_level_officers`: on a desk covering the case, enabled, not on leave, and not Kebele-level for a sensitive case; a vacant rung is skipped), and those below the requester on a desk of theirs covering the case. Every officer on the next rung qualifies, not only the holder's `reports_to`. These follow the approval route above as before.
-- **Out of line:** a pick outside those (a same-level colleague, another department's officer) is not refused, but always waits for the receiving head, even on a desk whose approval flag is off. Only that head, or an administrator, applies it directly.
-- `GET /grievances/options?ticket_number=...` lists only the officers in line for such a caller (the category admin included when they are the next level) and returns `can_change_category`.
-
 ---
 
 ## 4. Dynamic Scope Alignment (Category & Type Resolution)
