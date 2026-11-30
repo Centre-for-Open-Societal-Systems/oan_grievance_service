@@ -565,6 +565,34 @@ class TestReopenWindow(_Base):
 		self.assertIn("Reopen", self.offered())
 
 
+class TestListStatusAfterResolution(_Base):
+	"""Staging fix list B7: the list kept "Escalated" after an escalated case was resolved at L2."""
+
+	def test_the_list_follows_the_case_from_escalated_to_resolved_to_closed(self):
+		dept, category = a_unique_department("List"), a_category()
+		l1, l2 = self.officer("l1"), self.officer("l2")
+		_desk(dept, category, [(l1, L1, None), (l2, L2, None)])
+		doc = self.case(category, dept, l1)
+		sla.escalate(doc, reason="SLA breached")
+
+		def listed():
+			res = grievance_api.list_grievances(service_category=category)
+			(row,) = [r for r in res["data"]["items"] if r["name"] == doc.name]
+			return row["status"], row["escalated"]
+
+		self.assertEqual(listed(), (STATUS_ESCALATED, True))
+		frappe.set_user(l2)
+		try:
+			lifecycle.transition(frappe.get_doc("Grievance", doc.name), "Resolve", reason="Fixed at L2.")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(listed(), ("Resolved", False))
+		with _keep_transaction():
+			res = grievance_api.action(doc.name, action="Close Case", reason="Satisfied.", rating=5)
+		self.assertEqual(res["status"], "success", res)
+		self.assertEqual(listed(), ("Closed", False))
+
+
 class TestConfirmationWindow(FrappeTestCase):
 	"""Second report: the reopen (appeal) window is 30 days, as the catalogue says."""
 
