@@ -19,11 +19,12 @@ def execute():
 	from oan_grievance_service.services.notifications import template_context
 	from oan_grievance_service.setup.install import NOTIFICATION_EVENTS, _translatable, _translatable_expr
 
+	# By title too: the event also has the submitter's N5 template.
 	source = next(
 		(
 			(source, args)
-			for code, _title, _role, _channels, _trigger, source, args in NOTIFICATION_EVENTS
-			if code == C.EVENT_MANUAL_ESCALATION
+			for code, title, _role, _channels, _trigger, source, args in NOTIFICATION_EVENTS
+			if code == C.EVENT_MANUAL_ESCALATION and title == "Manual Escalation"
 		),
 		None,
 	)
@@ -32,7 +33,11 @@ def execute():
 
 	for name, channel in frappe.get_all(
 		"Notification",
-		filters={"document_type": "Grievance", "method": C.EVENT_MANUAL_ESCALATION},
+		filters={
+			"document_type": "Grievance",
+			"method": C.EVENT_MANUAL_ESCALATION,
+			"channel": ["in", ["Email", "System Notification"]],
+		},
 		fields=["name", "channel"],
 		as_list=True,
 	):

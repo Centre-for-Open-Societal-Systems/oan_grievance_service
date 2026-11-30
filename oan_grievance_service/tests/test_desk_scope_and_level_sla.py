@@ -442,6 +442,56 @@ class TestEscalatedFlagInResponses(_Base):
 		self.assertEqual((state["escalated"], state["was_escalated"]), (False, True))
 
 
+class TestEscalationNoticeToSubmitter(_Base):
+	"""Staging fix list B15: N5 reaches the farmer and the officer the case lands on."""
+
+	def setUp(self):
+		super().setUp()
+		self.dept, self.category = a_unique_department("N5"), a_category()
+		self.l1, self.l2 = self.officer("l1"), self.officer("l2")
+		_desk(self.dept, self.category, [(self.l1, L1, None), (self.l2, L2, None)])
+
+	def sms_to_submitter(self, doc, event):
+		return frappe.get_all(
+			"Grievance Notification Log",
+			filters={
+				"grievance": doc.name,
+				"event": event,
+				"channel": "SMS",
+				"recipient": doc.contact_mobile,
+			},
+			pluck="message",
+		)
+
+	def test_a_missed_deadline_tells_the_farmer_and_the_new_officer(self):
+		doc = self.case(self.category, self.dept, self.l1)
+		sla.escalate(doc, reason="SLA breached")
+		(message,) = self.sms_to_submitter(doc, C.EVENT_SLA_BREACH)
+		self.assertIn(self.dept, message)
+		self.assertTrue(
+			frappe.db.exists(
+				"Grievance Notification Log",
+				{"grievance": doc.name, "event": C.EVENT_SLA_BREACH, "recipient": self.l2},
+			)
+		)
+
+	def test_an_officers_escalation_tells_the_farmer(self):
+		doc = self.case(self.category, self.dept, self.l1)
+		frappe.set_user(self.l1)
+		try:
+			with _keep_transaction():
+				res = grievance_api.escalate(doc.name, reason="Needs the Woreda expert.")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(res["status"], "success", res)
+		self.assertEqual(len(self.sms_to_submitter(doc, C.EVENT_MANUAL_ESCALATION)), 1)
+
+	def test_a_case_with_nobody_above_does_not_tell_the_farmer_it_moved(self):
+		doc = self.case(self.category, self.dept, self.l2)
+		sla.escalate(doc, reason="SLA breached")
+		self.assertEqual(self.sms_to_submitter(doc, C.EVENT_SLA_BREACH), [])
+
+
 class TestRejectionLength(_Base):
 	"""Staging fix list B10: a rejection explains itself in at least 20 characters (UC-VAL-059)."""
 

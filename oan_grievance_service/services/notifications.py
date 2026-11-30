@@ -697,12 +697,14 @@ def _has_address(recipient, grievance, channel) -> bool:
 	return True
 
 
-def queue(grievance, event_code, recipient_override=None, dispatch_now=True):
+def queue(grievance, event_code, recipient_override=None, dispatch_now=True, include_submitter=True):
 	"""Write a Grievance Notification Log row for an event.
 
 	Returns the log rows created, which is an empty list when every matching
 	Notification is disabled, fails its condition, or has already been sent for this
 	grievance. `dispatch_now=False` leaves the rows to the sweep, which paces a large batch.
+	`include_submitter=False` leaves out the event's templates for the submitter, for an event
+	that did not happen as far as they are concerned (a breach with nobody above to take it).
 	"""
 	rows = []
 	guest_link = event_code in C.GUEST_ACCESS_EVENTS
@@ -735,6 +737,8 @@ def queue(grievance, event_code, recipient_override=None, dispatch_now=True):
 		)
 		role_level = notification.get("grievance_role_level")
 		to_submitter = recipient_role == RECIPIENT_SUBMITTER
+		if to_submitter and not include_submitter:
+			continue
 		# An override names the officer for every officer-facing template of the event (the one a
 		# case is escalated or reassigned to). A template for the submitter still goes to the
 		# submitter: the reopen's officer notice and its N8 SMS are one event.

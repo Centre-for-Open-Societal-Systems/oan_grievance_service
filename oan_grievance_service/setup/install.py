@@ -308,6 +308,15 @@ RESPONSE_TEMPLATES = [
 # from core Translation records, which are themselves desk-editable. The context key
 # pins the lookup, so rewording the English does not silently orphan the Amharic.
 #
+# The submitter's N5 (escalated): which office now holds the case and by when to expect an answer.
+ESCALATED_FOR_SUBMITTER = {
+	"text": "Your grievance {0} has been escalated and is now handled by {1}.",
+	"args": ("doc.ticket_number", PLACEHOLDER_EXPRESSIONS["department"]),
+	"if": "doc.sla_due_date",
+	"then": ("Expected response by {0}.", (PLACEHOLDER_EXPRESSIONS["sla_due_date"],)),
+	"else": ("", ()),
+}
+
 # (event_code, title, recipient_role, channels, trigger, source_text, format_args)
 NOTIFICATION_EVENTS = [
 	(
@@ -573,6 +582,30 @@ NOTIFICATION_EVENTS = [
 		"SLA deadline passed",
 		"Grievance {0} has breached its SLA and has been escalated. Immediate action is required.",
 		("doc.ticket_number",),
+	),
+	(
+		# N5 of the Routing Matrix, after a missed deadline: the office now holding the case and
+		# the new expected date. Never the officer's name; a sensitive case gets only its
+		# reference and PIN (`notifications.sensitive_submitter_text`).
+		C.EVENT_SLA_BREACH,
+		"SLA Breached for Submitter",
+		"Submitter",
+		# SMS only: translations are keyed by event and channel, and the officer's breach notice
+		# already holds this event's Email and System Notification.
+		("SMS",),
+		"SLA deadline passed",
+		ESCALATED_FOR_SUBMITTER,
+		(),
+	),
+	(
+		# N5 again, when an officer hands the case up themselves.
+		C.EVENT_MANUAL_ESCALATION,
+		"Manual Escalation for Submitter",
+		"Submitter",
+		("SMS",),
+		"Officer escalates to the next level",
+		ESCALATED_FOR_SUBMITTER,
+		(),
 	),
 	(
 		C.EVENT_MANUAL_ESCALATION,

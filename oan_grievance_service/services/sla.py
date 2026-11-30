@@ -707,7 +707,10 @@ def escalate(grievance, reason=None, reassign=True, target=None, event=C.EVENT_S
 			notified=bool(notify and grievance.assigned_to),
 		)
 		if notify and grievance.assigned_to:
-			notifications.queue(grievance, event, recipient_override=grievance.assigned_to)
+			# The case did not move, so the submitter is not told it was escalated.
+			notifications.queue(
+				grievance, event, recipient_override=grievance.assigned_to, include_submitter=False
+			)
 		return grievance.assigned_to or True
 
 	changes = {"escalated": 1, **_first_escalation(grievance)}
