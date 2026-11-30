@@ -1,4 +1,4 @@
-{{- if or .Values.iamServices .Values.farmerRegistry }}
+{{- if or .Values.iamServices .Values.farmerRegistry .Values.messaging }}
 {{- /*
 Writes iamServices (`OAN IAM Service` rows) and farmerRegistry (the Farmer Registry fields of `Grievance Settings`) into the DB of the site on every install and upgrade, the
 way the OpenG2P IAM seeds its login_providers table from its values. Nothing goes into site_config.json.
@@ -25,6 +25,7 @@ type: Opaque
 stringData:
   iam_services.json: {{ tpl (toJson (default list .Values.iamServices)) . | quote }}
   farmer_registry.json: {{ tpl (toJson (default dict .Values.farmerRegistry)) . | quote }}
+  messaging.json: {{ tpl (toJson (default dict .Values.messaging)) . | quote }}
 ---
 apiVersion: batch/v1
 kind: Job
@@ -62,7 +63,8 @@ spec:
           done
           for attempt in $(seq 1 {{ $job.attempts }}); do
             if bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync &&
-               bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_farmer_registry; then
+               bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_farmer_registry &&
+               bench --site "$SITE_NAME" execute oan_messaging_service.site_settings.sync_settings; then
               exit 0
             fi
             echo "attempt $attempt of {{ $job.attempts }} failed; retrying in 30s"; sleep 30
@@ -81,6 +83,17 @@ spec:
             secretKeyRef:
               name: {{ $fullname }}-site-settings
               key: farmer_registry.json
+        - name: OAN_MESSAGING_SETTINGS
+          valueFrom:
+            secretKeyRef:
+              name: {{ $fullname }}-site-settings
+              key: messaging.json
+        - name: OAN_MESSAGING_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: oan-caller-grievance
+              key: token
+              optional: true
         volumeMounts:
         - name: sites-dir
           mountPath: /home/frappe/frappe-bench/sites
