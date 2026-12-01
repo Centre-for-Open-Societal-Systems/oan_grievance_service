@@ -1882,7 +1882,7 @@ def reassign(
 	"""Request a new officer, category or department for the case.
 
 	Applied at once for the receiving desk's head or an admin; otherwise it waits
-	for that head and the case does not move.
+	for the receiving desk's officer one rung above the requester and the case does not move.
 	"""
 	from oan_grievance_service.api.v1.change_request import raise_change_request
 	from oan_grievance_service.services import reassignment

@@ -71,7 +71,7 @@ Every "who holds this rung for this case" question goes through
 - `find_officer_by_role_level` — escalation targets, notification recipients
 - `holds_rung` → `permissions.is_department_head` — may this user approve directly?
 - `get_officer_supervisor` — the officer's `reports_to` for this case
-- `department_head_of` — the reassignment approver
+- `department_head_of` — the head of a department's desk
 
 ### Ranking
 
