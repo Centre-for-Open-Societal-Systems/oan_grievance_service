@@ -495,21 +495,21 @@ class TestSensitiveSubmission(SensitiveFixture):
 		self.assertRegex(data["status_pin"], r"^\d{6}$")
 		self.assertIsNone(data["routing_rule"])
 
-	def test_an_administrator_filing_on_behalf_gets_no_pin_and_no_desk(self):
+	def test_an_administrator_filing_on_behalf_gets_the_pin_and_no_desk(self):
 		data, case = self.submit()
 		self.assertEqual(case.assisted_by_officer, "Administrator")
-		self.assertNotIn("status_pin", data)
+		self.assertTrue(data["status_pin"])
 		state = data["current_state"]
 		for key in ("assigned_to", "assigned_to_name", "department", "possible_duplicate"):
 			self.assertIsNone(state[key], key)
 		for key in ("is_sensitive", "handling_class", "priority"):
 			self.assertNotIn(key, state)
 
-	def test_an_agent_filing_on_behalf_gets_no_pin(self):
+	def test_an_agent_filing_on_behalf_gets_the_pin(self):
 		agent = a_user_with_role("Grievance Assisted Submitter", "agent")
 		data, case = self.submit(agent)
 		self.assertEqual(case.assisted_by_officer, agent)
-		self.assertNotIn("status_pin", data)
+		self.assertTrue(data["status_pin"])
 		self.assertIsNone(data["current_state"]["department"])
 
 	def test_the_submitter_still_gets_the_pin_by_message_when_someone_files_for_them(self):
