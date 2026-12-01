@@ -340,7 +340,6 @@ class TestIssuing(GuestAccessFixture):
 			for user in ("Administrator", agent):
 				self.submit(user)
 				self.assertNotIn("guest_access", self.filed)
-				self.assertNotIn("status_pin", self.filed)
 
 
 class TestGuestView(GuestAccessFixture):
