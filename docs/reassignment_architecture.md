@@ -6,7 +6,7 @@ In a multi-department public grievance redressal ecosystem, reassigning cases be
 
 This architecture establishes a **Governed Reassignment Protocol** founded on three core tenets:
 
-1. **Receiving Department Authority:** A case cannot be transferred to another department without the explicit consent of the **receiving department's leadership**. No department head can unilaterally push work onto an external department.
+1. **Receiving Desk Authority:** A case cannot be transferred without the consent of the **receiving desk** (the target department and category). The request goes to the officer one rung above the requester on that desk, so an L1 officer's request reaches that desk's L2 officer. It is never decided by the officer who raised it.
 2. **Desk-Level Configurable Autonomy:** Approval requirements are managed dynamically at the service desk level. Administrative units can operate in autonomous direct-handoff mode or in supervised-approval mode based on operational maturity.
 3. **Coordinated Scope & SLA Realignment:** Reassignment is not merely a label change. It aligns the grievance's service classification, specific grievance sub-type, operational desk, and SLA timeline to the target department's operational mandate.
 
@@ -83,17 +83,17 @@ flowchart TD
     RouteTargetHead --> PendingQueue
 ```
 
-### 1. The Receiving Department's Approval
+### 1. The Receiving Desk's Senior
 
-- Moving a grievance within a department requires the approval of that **department's head**.
-- Moving a grievance across departments requires the approval of the **receiving (target) department's head**.
-- A department head has direct executive authority **only within their own department**. They cannot reassign a case to an external department without the target department head's explicit acceptance.
+- A reassignment request is routed to the officer one rung above the requester on the **receiving** desk (the target department and category). A rung nobody holds there is skipped; if nobody above the requester holds the desk, the request waits in the admin queue.
+- The head of the target department may decide it directly when they raise it themselves, and an unrestricted administrator may always decide it.
+- A deferral is different: it goes to the requester's own supervisor.
 
 ### 2. Desk-Level Configurable Autonomy
 
 - Approval enforcement is configured on the **source RBAC desk** (`reassignment_requires_approval`).
 - **Flag OFF:** Any officer on that desk can reassign cases directly, including across departmental lines. The transfer applies immediately upon submission while retaining full audit tracking and notification dispatch.
-- **Flag ON (Default Safe Setting):** Reassignment requests must follow the formal approval route and be decided by the receiving department head or an unrestricted administrator.
+- **Flag ON (Default Safe Setting):** Reassignment requests must follow the formal approval route and be decided by the receiving desk's senior or an unrestricted administrator.
 
 ### 3. Actor Authority & Role Levels
 

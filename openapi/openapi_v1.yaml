@@ -1055,7 +1055,7 @@ paths:
 
         Applied at once for the receiving desk''s head or an admin; otherwise it waits
 
-        for that head and the case does not move.'
+        for the receiving desk''s officer one rung above the requester and the case does not move.'
       operationId: post_api_v1_grievances_ticket_number_reassign
       responses:
         '200':

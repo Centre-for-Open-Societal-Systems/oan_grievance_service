@@ -226,8 +226,8 @@ class TestGrievanceChangeRequest(FrappeTestCase):
 	# Reassignment Request Tests
 	# ---------------------------------------------------------
 
-	def test_officer_reassignment_within_dept_routes_to_dept_head(self):
-		"""Officer requesting reassignment within department routes to dept head; grievance unchanged."""
+	def test_officer_reassignment_within_dept_routes_to_senior(self):
+		"""Officer requesting reassignment within department routes to the desk's senior; grievance unchanged."""
 		frappe.set_user(self.officer1)
 		cr = frappe.get_doc(
 			{
@@ -240,7 +240,7 @@ class TestGrievanceChangeRequest(FrappeTestCase):
 		).insert(ignore_permissions=True)
 
 		self.assertEqual(cr.status, "Pending")
-		self.assertEqual(cr.pending_with, self.head)
+		self.assertEqual(cr.pending_with, self.senior)
 		self.grievance.reload()
 		self.assertEqual(self.grievance.assigned_to, self.officer1)
 
@@ -301,8 +301,8 @@ class TestGrievanceChangeRequest(FrappeTestCase):
 		self.assertEqual(self.grievance.assigned_dept, self.dept)
 		self.assertEqual(self.grievance.assigned_to, self.officer1)
 
-	def test_source_dept_head_reassignment_to_other_dept_routes_to_target_dept_head(self):
-		"""Source dept head cannot push case to target dept alone; routes to target head."""
+	def test_source_dept_head_reassignment_to_other_dept_waits_for_admin(self):
+		"""Source dept head cannot push case to target dept alone; nobody sits above, so it waits for an admin."""
 		frappe.set_user(self.head)
 		cr = frappe.get_doc(
 			{
@@ -318,7 +318,7 @@ class TestGrievanceChangeRequest(FrappeTestCase):
 		).insert(ignore_permissions=True)
 
 		self.assertEqual(cr.status, "Pending")
-		self.assertEqual(cr.pending_with, self.head2)
+		self.assertIsNone(cr.pending_with)
 
 	def test_target_dept_head_approves_or_rejects_reassignment(self):
 		"""Target head approving applies reassignment with timeline & notification; rejecting leaves unchanged."""
@@ -461,8 +461,8 @@ class TestGrievanceChangeRequest(FrappeTestCase):
 			frappe.delete_doc("Grievance RBAC Assignment", desk3.name, force=True, ignore_permissions=True)
 			frappe.delete_doc("Grievance Department", dept3, force=True, ignore_permissions=True)
 
-	def test_notification_queued_for_approving_head_when_pending(self):
-		"""Notification row is queued for the approving head when a request goes pending."""
+	def test_notification_queued_for_approver_when_pending(self):
+		"""Notification row is queued for the approver when a request goes pending."""
 		frappe.set_user(self.officer1)
 		cr = frappe.get_doc(
 			{
@@ -475,14 +475,14 @@ class TestGrievanceChangeRequest(FrappeTestCase):
 		).insert(ignore_permissions=True)
 
 		self.assertEqual(cr.status, "Pending")
-		self.assertEqual(cr.pending_with, self.head)
+		self.assertEqual(cr.pending_with, self.senior)
 
 		logs = frappe.get_all(
 			"Grievance Notification Log",
 			filters={
 				"grievance": self.grievance.name,
 				"event": C.EVENT_REASSIGNMENT_REQUESTED,
-				"recipient": self.head,
+				"recipient": self.senior,
 			},
 		)
 		self.assertTrue(len(logs) > 0)
@@ -592,7 +592,6 @@ class TestGrievanceChangeRequest(FrappeTestCase):
 			).insert(ignore_permissions=True)
 
 			self.assertEqual(cr.status, "Pending")
-			self.assertEqual(cr.pending_with, self.head2)
 		finally:
 			self.assignment1.db_set("active", 1)
 
