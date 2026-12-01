@@ -1,9 +1,8 @@
-"""Reassignment rules: resolve receiving desk, validate, route to receiving dept head, and apply.
+"""Reassignment rules: resolve receiving desk, validate, route to the receiving desk's senior, and apply.
 
 Rules:
-- Reassignment requires the approval of the receiving department's head.
-- For a move within the same department, that is the department's own head.
-- Approver = department_head_of(target department, area).
+- A reassignment waits on the officer one rung above the requester on the receiving desk (the
+  target department and category), so an L1 officer's request goes to that desk's L2 officer.
 - Decider may act directly if admin, if the desk flag reassignment_requires_approval is OFF,
   if the move stays in the department and hands the case to an officer who reports to the user,
   if the case sits in the fallback "Other" category, the move takes it to another and the user is an
@@ -16,8 +15,12 @@ import frappe
 from frappe import _
 
 from oan_grievance_service.grievance_access_control.doctype.grievance_rbac_assignment.grievance_rbac_assignment import (
-	department_head_of,
+	current_level_of,
+	find_officer_by_role_level,
 	query_active_officer_assignments,
+)
+from oan_grievance_service.grievance_masters.doctype.grievance_role_level.grievance_role_level import (
+	GrievanceRoleLevel,
 )
 from oan_grievance_service.permissions import is_department_head, is_unrestricted, oversees_officer
 from oan_grievance_service.services import audit, notifications
@@ -150,11 +153,25 @@ def _sits_on_fallback_desk(user) -> bool:
 
 
 def approver(grievance, request):
-	"""The target department's head who must rule on the reassignment. None -> admin queue."""
-	target_dept = target_department(grievance, request)
-	return department_head_of(
-		target_dept, grievance.administrative_area, category=target_category(grievance, request)
-	)
+	"""The receiving desk's officer one rung above the requester. None -> admin queue.
+
+	The desk is the target department and category, not the requester's own. A rung nobody
+	holds there is skipped; an officer with no rung enters at the most junior one.
+	"""
+	rungs = [rung.name for rung in GrievanceRoleLevel.get_chain()]
+	current = current_level_of(request.requested_by)
+	if current and current not in rungs:
+		return None
+	for rung in rungs[rungs.index(current) + 1 if current else 0 :]:
+		officer = find_officer_by_role_level(
+			rung,
+			department=target_department(grievance, request),
+			administrative_area=grievance.administrative_area,
+			category=target_category(grievance, request),
+		)
+		if officer and officer != request.requested_by:
+			return officer
+	return None
 
 
 def resolve(grievance, department=None, officer=None, actor=None, category=None, grievance_type=None) -> dict:
