@@ -130,9 +130,18 @@ class TestFarmerRegistryProfileSync(FrappeTestCase):
 					[],
 				],
 			),
+			mock.patch.object(frappe, "enqueue") as enqueue,
 		):
 			farmer_registry.find_farmer(fayda)
 			farmer_registry.farmer_contact_details("REC-9")
+
+		# The sync is queued outside the lookup's request; run the queued jobs as the worker would.
+		self.assertEqual(enqueue.call_count, 2)
+		for call in enqueue.call_args_list:
+			job = dict(call.kwargs)
+			self.assertEqual(call.args[0], f"{farmer_registry.__name__}._sync_profile_from_registry")
+			self.assertEqual(job.pop("queue"), "short")
+			farmer_registry._sync_profile_from_registry(**job)
 
 		profile.reload()
 		self.assertEqual(profile.submitter_name, "Registry Name")
