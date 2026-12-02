@@ -75,17 +75,18 @@ class TestMdsGeoSync(IntegrationTestCase):
 				return _META_V5
 			return _UNITS_V5
 
+		orig_get_doc = frappe.get_doc
+
+		# Return fake_settings only when Grievance Settings is requested.
+		def get_doc_side_effect(*args, **kwargs):
+			if args and args[0] == "Grievance Settings":
+				return fake_settings
+			return orig_get_doc(*args, **kwargs)
+
 		with (
-			patch.object(frappe, "get_doc", wraps=frappe.get_doc) as real_get_doc,
+			patch.object(frappe, "get_doc", side_effect=get_doc_side_effect),
 			patch.object(mds_geo_sync, "_get_json", side_effect=fake_get),
 		):
-			# Return fake_settings only when Grievance Settings is requested.
-			def get_doc_side_effect(*args, **kwargs):
-				if args and args[0] == "Grievance Settings":
-					return fake_settings
-				return real_get_doc(*args, **kwargs)
-
-			real_get_doc.side_effect = get_doc_side_effect
 			result = mds_geo_sync.sync_from_mds()
 
 		self.assertFalse(result["skipped"])
