@@ -348,7 +348,7 @@ NOTIFICATION_EVENTS = [
 		"Grievance Access Link",
 		"Submitter",
 		("SMS", "Email"),
-		"Sensitive anonymous case filed",
+		"Sensitive anonymous case filed, or moved to a sensitive type",
 		"Grievance {0}: link and PIN to view it.",
 		("doc.ticket_number",),
 	),

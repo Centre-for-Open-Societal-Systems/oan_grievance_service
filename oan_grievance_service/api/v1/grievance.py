@@ -1841,21 +1841,30 @@ def _parse_flag(value):
 
 def _change_response(doc, req, applied_message, pending_message, **extra):
 	"""The answer every change-request-backed endpoint gives: the case as it now
-	stands, and the request that holds the change."""
+	stands, and the request that holds the change.
+
+	A reassignment's answer also says whether it sent the submitter a link and PIN, which it
+	does when it moves a case to a sensitive type (STG-528), so the officer can be told.
+	"""
 	from oan_grievance_service.api.v1.change_request import serialize
+	from oan_grievance_service.services import guest_access, reassignment
 
 	doc.reload()
 	current_state = _current_state(doc)
 	timeline_entry = req.flags.timeline_entry
+	data = {
+		"ticket_number": tn.display(doc.ticket_number),
+		"status": case_status(doc),
+		"change_request": serialize(req),
+		"current_state": current_state,
+		"timeline_event": _format_timeline_event(timeline_entry, doc) if timeline_entry else None,
+		**{k: doc.get(k) for k in extra.get("fields", ())},
+	}
+	# A type-only move (same category, same officer) is a reassignment too, for this purpose.
+	if reassignment.is_reassignment(req) or any(r.fieldname == "grievance_type" for r in req.changes or []):
+		data["guest_access_issued"] = guest_access.issued_by(req.name)
 	return success_response(
-		data={
-			"ticket_number": tn.display(doc.ticket_number),
-			"status": case_status(doc),
-			"change_request": serialize(req),
-			"current_state": current_state,
-			"timeline_event": _format_timeline_event(timeline_entry, doc) if timeline_entry else None,
-			**{k: doc.get(k) for k in extra.get("fields", ())},
-		},
+		data=data,
 		message=applied_message if req.status == "Approved" else pending_message,
 	)
 

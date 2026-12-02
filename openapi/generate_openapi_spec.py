@@ -1029,6 +1029,10 @@ data(
 			"sla_due_date": S(format="date-time", nullable=True),
 			"is_anonymous": B(nullable=True),
 			"anonymity_status": S(nullable=True),
+			"guest_access_issued": B(
+				description="Reassignments only: whether this change moved the case to a sensitive type "
+				"and so sent the submitter a link and PIN to view it"
+			),
 		},
 		required=["ticket_number", "status", "change_request", "current_state"],
 		description="Outcome of a change-request-backed modification on a grievance",

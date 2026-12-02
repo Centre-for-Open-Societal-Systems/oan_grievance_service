@@ -42,11 +42,11 @@
   },
   {
    "default": "Filing",
-   "description": "Filing: sent when the case was filed. Backfill: sent to a case filed before the feature.",
+   "description": "Filing: sent when the case was filed. Backfill: sent to a case filed before the feature. Reclassification: sent when the case was moved to a sensitive type.",
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "Filing\nBackfill",
+   "options": "Filing\nBackfill\nReclassification",
    "read_only": 1,
    "reqd": 1
   },
@@ -103,7 +103,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-26 10:00:00.000000",
+ "modified": "2026-12-01 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Access Control",
  "name": "Grievance Guest Access",

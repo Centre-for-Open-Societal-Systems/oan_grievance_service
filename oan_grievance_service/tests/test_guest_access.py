@@ -25,7 +25,7 @@ from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import guest_access, notifications
 from oan_grievance_service.services import ticket_number as tn
 from oan_grievance_service.setup.install import seed_notifications
-from oan_grievance_service.tests.fixtures import a_submitter_type, a_user_with_role
+from oan_grievance_service.tests.fixtures import a_grievance, a_submitter_type, a_user_with_role
 from oan_grievance_service.tests.test_attachment_api import _jpeg, _pdf, _Request, _Upload
 from oan_grievance_service.tests.test_category_assignment import _keep_transaction
 from oan_grievance_service.tests.test_sensitive_cases import OFFICER_NAME, SensitiveFixture
@@ -340,6 +340,180 @@ class TestIssuing(GuestAccessFixture):
 			for user in ("Administrator", agent):
 				self.submit(user)
 				self.assertNotIn("guest_access", self.filed)
+
+
+class TestReclassification(GuestAccessFixture):
+	"""STG-528: a voice note is filed as not sensitive; moving it to a sensitive type sends the link."""
+
+	def setUp(self):
+		super().setUp()
+		# Per request in production; here change request names come back after each rollback.
+		frappe.flags.pop("guest_access_issued_by", None)
+
+	def a_voice_note_case(self, **values):
+		"""A case filed as the form's voice note is: under a type that is not sensitive, so no link."""
+		values.setdefault("is_anonymous", 1)
+		values.setdefault("assigned_to", self.focal_officer)
+		case = self.a_case(sensitive=False, **values)
+		self.assertFalse(case.is_sensitive)
+		self.assertIsNone(self.access(case))
+		return case
+
+	def reassign(self, case, grievance_type, user="Administrator"):
+		frappe.set_user(user)
+		try:
+			result = grievance_api.reassign(
+				ticket_number=case.ticket_number, target_grievance_type=grievance_type
+			)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertIn("data", result, msg=result)
+		case.reload()
+		return result["data"]
+
+	def test_moving_it_to_a_sensitive_type_issues_the_link_and_sends_it(self):
+		case = self.a_voice_note_case()
+		data = self.reassign(case, self.sensitive_type)
+		self.assertTrue(case.is_sensitive)
+		access = self.access(case)
+		self.assertEqual((access.status, access.source), ("Active", "Reclassification"))
+		rows = self.link_rows(case)
+		self.assertEqual([(row.event, row.channel) for row in rows], [(C.EVENT_GUEST_ACCESS_ISSUED, "SMS")])
+		self.assertTrue(data["guest_access_issued"])
+
+	def test_a_super_admin_classifying_an_other_other_voice_note_as_sensitive_sends_the_link(self):
+		"""The agreed flow: a voice note is filed as Other / Other, and the Super Admin, having listened
+		to it, sets its real category and type in one reassignment, applied at once."""
+		from oan_grievance_service.grievance_masters.doctype.grievance_type.grievance_type import (
+			get_fallback_type,
+		)
+
+		other = frappe.db.exists("Grievance Service Category", C.FALLBACK_SERVICE_CATEGORY)
+		other_type = get_fallback_type(other)
+		if not other_type:
+			self.skipTest("this site has no Other / Other taxonomy")
+		case = a_grievance(
+			administrative_area=self.kebele,
+			service_category=other,
+			grievance_type=other_type,
+			is_anonymous=1,
+			assigned_to=self.focal_officer,
+		)
+		self.assertFalse(case.is_sensitive)
+		self.assertIsNone(self.access(case))
+		super_admin = a_user_with_role("Grievance Admin", "superadmin")
+
+		frappe.set_user(super_admin)
+		try:
+			result = grievance_api.reassign(
+				ticket_number=case.ticket_number,
+				target_category=self.category,
+				target_grievance_type=self.sensitive_type,
+			)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertIn("data", result, msg=result)
+		data = result["data"]
+		case.reload()
+		self.assertEqual(data["change_request"]["status"], "Approved")
+		self.assertEqual((case.service_category, case.grievance_type), (self.category, self.sensitive_type))
+		self.assertTrue(case.is_sensitive)
+		self.assertTrue(data["guest_access_issued"])
+		self.assertEqual(self.access(case).source, "Reclassification")
+		self.assertEqual([row.event for row in self.link_rows(case)], [C.EVENT_GUEST_ACCESS_ISSUED])
+
+	def test_the_link_sent_on_reclassification_opens_the_case(self):
+		case = self.a_voice_note_case()
+		self.reassign(case, self.sensitive_type)
+		token, pin = self.pending(case).split(":", 1)
+		self.assertEqual(self.verify(case, token, pin)[0], 200)
+
+	def test_an_approved_reassignment_request_issues_it_too(self):
+		frappe.db.set_value("Grievance RBAC Assignment", self.desk, "reassignment_requires_approval", 1)
+		case = self.a_voice_note_case()
+		data = self.reassign(case, self.sensitive_type, user=self.focal_officer)
+		self.assertEqual(data["change_request"]["status"], "Pending", msg=data)
+		self.assertFalse(data["guest_access_issued"])
+		self.assertIsNone(self.access(case))
+
+		decided = grievance_api.decide_reassignment(ticket_number=case.ticket_number, decision="Approved")
+		self.assertIn("data", decided, msg=decided)
+		self.assertTrue(decided["data"]["guest_access_issued"])
+		self.assertEqual(self.access(case).source, "Reclassification")
+
+	def test_moving_it_back_and_forth_sends_one_link_only(self):
+		case = self.a_voice_note_case()
+		self.reassign(case, self.sensitive_type)
+		self.reassign(case, self.ordinary_type)
+		data = self.reassign(case, self.sensitive_type)
+		self.assertFalse(data["guest_access_issued"])
+		self.assertEqual(len(self.link_rows(case)), 1)
+
+	def test_moving_it_out_of_sensitive_leaves_the_link_as_it_is(self):
+		case = self.a_voice_note_case()
+		self.reassign(case, self.sensitive_type)
+		self.reassign(case, self.ordinary_type)
+		self.assertFalse(case.is_sensitive)
+		self.assertEqual(self.access(case).status, "Active")
+
+	def test_a_named_case_gets_no_link(self):
+		case = self.a_voice_note_case(is_anonymous=0)
+		data = self.reassign(case, self.sensitive_type)
+		self.assertTrue(case.is_sensitive)
+		self.assertFalse(data["guest_access_issued"])
+		self.assertIsNone(self.access(case))
+
+	def test_a_case_with_no_contact_gets_no_link(self):
+		case = self.a_voice_note_case()
+		case.db_set("contact_mobile", None, update_modified=False)
+		self.reassign(case, self.sensitive_type)
+		self.assertIsNone(self.access(case))
+
+	def test_a_case_in_a_state_that_ends_the_link_gets_none(self):
+		"""Closed itself cannot be changed at all; a site may end the link in other states too."""
+		case = self.a_voice_note_case()
+		with patch.dict(frappe.conf, {"guest_access_ending_states": [case.workflow_state]}):
+			data = self.reassign(case, self.sensitive_type)
+		self.assertTrue(case.is_sensitive)
+		self.assertFalse(data["guest_access_issued"])
+		self.assertIsNone(self.access(case))
+
+	def test_a_case_that_was_already_sensitive_is_not_issued_again_on_save(self):
+		case = self.an_open_case()
+		with patch.object(guest_access, "issue_for") as issue:
+			case.assigned_dept = self.department
+			case.save(ignore_permissions=True)
+		issue.assert_not_called()
+
+	def test_a_failure_to_issue_never_stops_the_reassignment(self):
+		case = self.a_voice_note_case()
+		with patch.object(guest_access, "issue_for", side_effect=RuntimeError("boom")):
+			data = self.reassign(case, self.sensitive_type)
+		self.assertEqual(case.grievance_type, self.sensitive_type)
+		self.assertTrue(case.is_sensitive)
+		self.assertFalse(data["guest_access_issued"])
+		self.assertIsNone(self.access(case))
+
+	def test_an_ordinary_reassignment_says_no_link_was_sent(self):
+		case = self.a_voice_note_case()
+		other = a_user_with_role("Grievance Officer", "other")
+		desk = frappe.get_doc("Grievance RBAC Assignment", self.desk)
+		desk.append(
+			"officers",
+			{
+				"user": other,
+				"role_level": "senior_nodal_officer",
+				"administrative_area": self.woreda,
+				"active": 1,
+			},
+		)
+		desk.save(ignore_permissions=True)
+		frappe.set_user("Administrator")
+		result = grievance_api.reassign(
+			ticket_number=case.ticket_number, target_department=self.department, target_officer=other
+		)
+		self.assertIn("data", result, msg=result)
+		self.assertIs(result["data"]["guest_access_issued"], False)
 
 
 class TestGuestView(GuestAccessFixture):

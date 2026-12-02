@@ -52,9 +52,13 @@ STATUS_CLOSED = "Closed"
 
 SOURCE_FILING = "Filing"
 SOURCE_BACKFILL = "Backfill"
+# A case filed as not sensitive (a voice note filed under Other / Other) that an officer moved
+# to a sensitive type (STG-528). Its submitter gets the same message as at filing.
+SOURCE_RECLASSIFICATION = "Reclassification"
 EVENT_FOR_SOURCE = {
 	SOURCE_FILING: C.EVENT_GUEST_ACCESS_ISSUED,
 	SOURCE_BACKFILL: C.EVENT_GUEST_ACCESS_BACKFILL,
+	SOURCE_RECLASSIFICATION: C.EVENT_GUEST_ACCESS_ISSUED,
 }
 
 # 16 bytes is 128 bits; `token_urlsafe` writes them as 22 URL-safe characters.
@@ -191,8 +195,8 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 	Returns the access record's name, or None when the case is not eligible, already has one,
 	the feature is not configured, or no channel could take the message (no Notification enabled
 	for the event, or no address on the case). In that last case the record is not kept, so the
-	backfill can issue it later. A filing sends at once; a backfill leaves its messages to the
-	notification sweep, which paces them.
+	backfill can issue it later. A filing or a reclassification sends at once; a backfill leaves
+	its messages to the notification sweep, which paces them.
 	"""
 	from oan_grievance_service.services import notifications
 
@@ -229,7 +233,7 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 		}
 	).insert(ignore_permissions=True)
 
-	rows = notifications.queue(grievance, EVENT_FOR_SOURCE[source], dispatch_now=source == SOURCE_FILING)
+	rows = notifications.queue(grievance, EVENT_FOR_SOURCE[source], dispatch_now=source != SOURCE_BACKFILL)
 	if not rows:
 		frappe.delete_doc(ACCESS, access.name, force=True, ignore_permissions=True)
 		oplog.emit("guest_access.not_sent", logging.WARNING, grievance=grievance.name, source=source)
@@ -246,13 +250,38 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 
 def issue_on_filing(grievance) -> None:
 	"""`issue_for` at filing, which it must never break: a failure is logged and the case stands."""
+	_issue_without_failing(grievance, SOURCE_FILING)
+
+
+def issue_on_reclassification(grievance) -> None:
+	"""`issue_for` once a case has become sensitive (STG-528), without breaking the change.
+
+	A voice note is filed under Other / Other, which is not sensitive, so it gets no link at
+	filing. When the officer who listened to it moves it to a sensitive type, its submitter gets
+	the link and PIN then, if the case is eligible and has none yet. The grievance controller calls
+	this from `on_update`, so a direct reassignment and an approved request both reach it.
+
+	The change request that moved the case (`flags.change_request`) is remembered for this request,
+	so the reassignment's answer can tell the officer a link went out (`issued_by`).
+	"""
+	if _issue_without_failing(grievance, SOURCE_RECLASSIFICATION) and grievance.flags.change_request:
+		frappe.flags.setdefault("guest_access_issued_by", set()).add(grievance.flags.change_request)
+
+
+def issued_by(change_request: str) -> bool:
+	"""Whether applying this change request sent the case's submitter a link and PIN."""
+	return change_request in (frappe.flags.get("guest_access_issued_by") or ())
+
+
+def _issue_without_failing(grievance, source: str) -> str | None:
 	save_point = "guest_access_issue"
 	frappe.db.savepoint(save_point)
 	try:
-		issue_for(grievance, SOURCE_FILING)
+		return issue_for(grievance, source)
 	except Exception:
 		frappe.db.rollback(save_point=save_point)
 		oplog.log_error(title="Guest access link not issued", message=frappe.get_traceback())
+		return None
 
 
 def message_text(grievance, event_code: str, token: str | None = None, pin: str | None = None):

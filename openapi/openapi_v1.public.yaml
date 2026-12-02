@@ -10474,6 +10474,10 @@ components:
         anonymity_status:
           type: string
           nullable: true
+        guest_access_issued:
+          type: boolean
+          description: 'Reassignments only: whether this change moved the case to a sensitive type and
+            so sent the submitter a link and PIN to view it'
       required:
       - ticket_number
       - status
