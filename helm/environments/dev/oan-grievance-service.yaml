@@ -61,3 +61,5 @@ frappe:
     createSite:
       forceCreate: false
       siteName: grievance-service.development.oanstaging.com
+
+attachmentStorageSecret: grievance-s3-storage

@@ -339,3 +339,14 @@ iamServices:
 farmerRegistry:
   farmer_registry_url: "https://staff-farmer.{{ .Values.global.baseDomain }}"
   farmer_register_id: a1a4d25a-1cd4-4356-abac-985a0b3c6bcd
+
+# Master Data Service (Geography) fields of `Grievance Settings`, written by the same Job on every install
+# and upgrade. Empty: left as set on the desk.
+mdsGeography:
+  mds_base_url: "https://master-data.{{ .Values.global.baseDomain }}"
+  mds_geo_sync_enabled: 1
+
+# Optional Kubernetes Secret name containing S3 attachment storage settings (keys matching
+# `Grievance Attachment Settings` fields: use_external_storage, s3_endpoint, s3_bucket,
+# s3_region, s3_access_key, s3_secret_key, s3_key_prefix). Empty: left as set on the desk.
+attachmentStorageSecret: ""
