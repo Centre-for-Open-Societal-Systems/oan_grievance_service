@@ -103,6 +103,18 @@ def can_see_identity(grievance, user=None):
 	return bool(frappe.db.exists("Grievance Submitter Profile", {"name": submitter, "user": user}))
 
 
+def farmer_filters(farmer_id, user=None):
+	"""Grievance filters for one farmer's cases, as `user` may look them up (STG-530).
+
+	The farmer ID names the submitter, so a search by it must not tie an anonymous case to
+	them: only administrators, who see an anonymous submitter's identity anyway, get those.
+	"""
+	filters = [["farmer_id", "=", farmer_id]]
+	if not is_unrestricted(user):
+		filters.append(["is_anonymous", "=", 0])
+	return filters
+
+
 def is_kebele_level_officer(user=None) -> bool:
 	"""Whether every active desk seat of `user` is at Kebele level or below.
 

@@ -51,6 +51,12 @@ ActionTaken = Annotated[Text, Field(max_length=ACTION_TAKEN_MAX)]
 ResolutionSummary = Annotated[Text, Field(max_length=RESOLUTION_SUMMARY_MAX)]
 PersonName = Annotated[Text, Field(max_length=140)]
 
+# A farmer identifier from the filing client (STG-530). Opaque to this service, so only its
+# shape is checked: no slash, because it is also a path segment of /farmers/<farmer_id>/documents.
+FARMER_ID_MAX = 140
+FARMER_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+FarmerId = Annotated[Text, Field(max_length=FARMER_ID_MAX, pattern=FARMER_ID_PATTERN)]
+
 
 def refuse(field: str, kind: str, message: str, value, **ctx) -> NoReturn:
 	"""Fail a model validator on `field`, so the 400 names it.
