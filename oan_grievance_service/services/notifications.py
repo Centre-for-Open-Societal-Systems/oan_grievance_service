@@ -890,20 +890,12 @@ def _address_candidates(recipient, grievance, profile_field, user_fields, case_f
 	"""
 	candidates = []
 	profile = _submitter_profile_for(recipient, grievance)
-	profile_value = (
-		frappe.db.get_value("Grievance Submitter Profile", profile, profile_field) if profile else None
-	)
 	case_value = getattr(grievance, case_field, None)
-	if (
-		profile
-		and getattr(grievance, "assisted_by_officer", None)
-		and case_value
-		and str(case_value).strip() != str(profile_value or "").strip()
-	):
+	if profile and getattr(grievance, "contact_overridden", 0) and case_value:
 		# Assisted filers can override contact details for a single case without editing the profile.
 		candidates.append(case_value)
 	if profile:
-		candidates.append(profile_value)
+		candidates.append(frappe.db.get_value("Grievance Submitter Profile", profile, profile_field))
 
 	if frappe.db.exists("User", recipient):
 		for fieldname in user_fields:

@@ -138,3 +138,27 @@ class TestFarmerRegistryProfileSync(FrappeTestCase):
 		self.assertEqual(profile.submitter_name, "Registry Name")
 		self.assertEqual(profile.contact_mobile, "+251911223344")
 		self.assertEqual(profile.contact_email, "fresh@example.com")
+
+	def test_profile_sync_failure_is_logged_and_does_not_fail_lookup(self):
+		fayda = "0000202611240010"
+		profile = frappe.get_doc(
+			{
+				"doctype": "Grievance Submitter Profile",
+				"submitter_type": "Individual Farmer",
+				"submitter_name": "Before Name",
+				"contact_mobile": "+251911000002",
+				"dedupe_key": f"fayda:{fayda}",
+				"active": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.delete_doc, "Grievance Submitter Profile", profile.name, force=True)
+
+		with (
+			CapturedLog() as captured,
+			mock.patch.object(frappe.model.document.Document, "save", side_effect=RuntimeError("db lock")),
+		):
+			farmer_registry._sync_profile_from_registry(fayda, submitter_name="After Name")
+
+		(line,) = captured.named("farmer_registry.profile_sync_failed")
+		self.assertEqual(line["profile"], profile.name)
+		self.assertEqual(line["error"], "RuntimeError")

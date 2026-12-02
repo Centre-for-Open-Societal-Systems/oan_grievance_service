@@ -46,8 +46,9 @@ def find_farmer(fayda_id: str) -> dict:
 		"fayda_id": wanted,
 		"submitter_name": hit.get("record_name"),
 	}
-	_cache_registry_fayda(result["registry_id"], wanted)
-	_sync_profile_from_registry(wanted, submitter_name=result["submitter_name"])
+	if _existing_profile_name(wanted):
+		_cache_registry_fayda(result["registry_id"], wanted)
+		_enqueue_profile_sync(wanted, submitter_name=result["submitter_name"])
 	return result
 
 
@@ -79,15 +80,27 @@ def farmer_contact_details(registry_id: str) -> dict:
 		"woreda": record.get("woreda_name"),
 		"kebele": record.get("kebele_name"),
 	}
+	# get_subject_record may omit foundational_id; fall back to the short-lived cache populated by find_farmer.
+	# If neither provides a Fayda ID, no profile sync is attempted.
 	fayda_id = _digits(record.get("foundational_id")) or _cached_registry_fayda(registry_id)
-	if fayda_id:
-		_sync_profile_from_registry(
+	if fayda_id and _existing_profile_name(fayda_id):
+		_enqueue_profile_sync(
 			fayda_id,
 			submitter_name=record.get("record_name") or record.get("full_name"),
 			contact_mobile=details["contact_mobile"],
 			contact_email=details["contact_email"],
 		)
 	return details
+
+
+def _existing_profile_name(fayda_id: str) -> str | None:
+	from oan_grievance_service.services import identity
+
+	return frappe.db.get_value(
+		"Grievance Submitter Profile",
+		{"dedupe_key": f"{identity.SCHEME_FAYDA}:{fayda_id}"},
+		"name",
+	)
 
 
 def _cache_registry_fayda(registry_id: str, fayda_id: str) -> None:
@@ -101,6 +114,27 @@ def _cached_registry_fayda(registry_id: str) -> str | None:
 	return frappe.cache().get_value(f"farmer_registry:fayda:{registry_id}") or None
 
 
+def _enqueue_profile_sync(
+	fayda_id: str,
+	*,
+	submitter_name: str | None = None,
+	contact_mobile: str | None = None,
+	contact_email: str | None = None,
+) -> None:
+	"""Queue a best-effort profile sync outside the GET request transaction."""
+	try:
+		frappe.enqueue(
+			"oan_grievance_service.services.farmer_registry._sync_profile_from_registry",
+			queue="short",
+			fayda_id=fayda_id,
+			submitter_name=submitter_name,
+			contact_mobile=contact_mobile,
+			contact_email=contact_email,
+		)
+	except Exception as exc:
+		oplog.emit("farmer_registry.profile_sync_enqueue_failed", logging.WARNING, error=type(exc).__name__)
+
+
 def _sync_profile_from_registry(
 	fayda_id: str,
 	*,
@@ -108,17 +142,14 @@ def _sync_profile_from_registry(
 	contact_mobile: str | None = None,
 	contact_email: str | None = None,
 ) -> None:
-	"""Refresh an existing Fayda-linked Submitter Profile from a registry lookup."""
+	"""Refresh an existing Fayda-linked Submitter Profile from a registry lookup (best-effort)."""
 	from oan_grievance_service.services import identity
 
-	profile_name = frappe.db.get_value(
-		"Grievance Submitter Profile",
-		{"dedupe_key": f"{identity.SCHEME_FAYDA}:{fayda_id}"},
-		"name",
-	)
+	profile_name = _existing_profile_name(fayda_id)
 	if not profile_name:
 		return
 
+	# Empty registry fields intentionally do not clear existing values on the profile.
 	updates = {}
 	if submitter_name and str(submitter_name).strip():
 		updates["submitter_name"] = str(submitter_name).strip()
@@ -126,24 +157,29 @@ def _sync_profile_from_registry(
 		try:
 			updates["contact_mobile"] = identity.validate_mobile(str(contact_mobile).strip())
 		except frappe.ValidationError:
-			pass
+			oplog.emit("farmer_registry.invalid_mobile", logging.WARNING, profile=profile_name)
 	if contact_email and str(contact_email).strip():
 		updates["contact_email"] = str(contact_email).strip()
 
 	if not updates:
 		return
 
-	profile = frappe.get_doc("Grievance Submitter Profile", profile_name)
-	changed = False
-	for fieldname, value in updates.items():
-		if profile.get(fieldname) != value:
-			profile.set(fieldname, value)
-			changed = True
-	if changed:
-		profile.save(ignore_permissions=True)
-		if not frappe.flags.in_test and getattr(frappe, "request", None) and frappe.request.method == "GET":
-			# GET requests do not auto-commit in Frappe, so persist the synced profile explicitly.
-			frappe.db.commit()  # nosemgrep
+	try:
+		profile = frappe.get_doc("Grievance Submitter Profile", profile_name)
+		changed = False
+		for fieldname, value in updates.items():
+			if profile.get(fieldname) != value:
+				profile.set(fieldname, value)
+				changed = True
+		if changed:
+			profile.save(ignore_permissions=True)
+	except Exception as exc:
+		oplog.emit(
+			"farmer_registry.profile_sync_failed",
+			logging.WARNING,
+			profile=profile_name,
+			error=type(exc).__name__,
+		)
 
 
 def _registry() -> tuple[str, str]:

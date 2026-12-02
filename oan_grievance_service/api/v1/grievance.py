@@ -1171,6 +1171,15 @@ def submit(**kwargs):
 	elif doc.contact_mobile:
 		doc.contact_mobile = identity.validate_mobile(doc.contact_mobile)
 
+	# Record explicitly whether an assisted filer overrode the profile's contacts so
+	# notifications can distinguish an intentional override from a stale snapshot.
+	if ident.get("submitter") and ident.get("assisted_by_officer"):
+		overridden = any(
+			doc.get(f) and str(doc.get(f)).strip() != str(ident.get(f) or "").strip()
+			for f in ("contact_mobile", "contact_email")
+		)
+		doc.contact_overridden = 1 if overridden else 0
+
 	validate_submission_payload(doc.as_dict())
 	repeats = _similar_recent_grievances(doc, confirmed=_parse_flag(kwargs.get("confirm_new")))
 	if repeats:
