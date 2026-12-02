@@ -9,11 +9,24 @@ import os
 
 import frappe
 from frappe import _
+from frappe.utils import cint
 
 IAM_SERVICE_DOCTYPE = "OAN IAM Service"
 IAM_SERVICES_ENV = "OAN_IAM_SERVICES"
 FARMER_REGISTRY_ENV = "OAN_FARMER_REGISTRY"
 SETTINGS_DOCTYPE = "Grievance Settings"
+ATTACHMENT_SETTINGS_DOCTYPE = "Grievance Attachment Settings"
+ATTACHMENT_SETTINGS_ENV = "OAN_ATTACHMENT_SETTINGS"
+ATTACHMENT_ENV_PREFIX = "OAN_ATTACHMENT_"
+ATTACHMENT_FIELDS = (
+	"use_external_storage",
+	"s3_endpoint",
+	"s3_bucket",
+	"s3_region",
+	"s3_access_key",
+	"s3_secret_key",
+	"s3_key_prefix",
+)
 
 
 def sync():
@@ -49,21 +62,40 @@ def sync():
 	print(f"{IAM_SERVICE_DOCTYPE}: {len(entries)} row(s) written")
 
 
+def _sync_single(doctype: str, source_label: str, values: dict):
+	"""Update fields on a Single DocType after verifying every key exists."""
+	if not values:
+		return
+	meta = frappe.get_meta(doctype)
+	for fieldname in values:
+		if not meta.has_field(fieldname):
+			frappe.throw(_("{0}: {1} has no field `{2}`.").format(source_label, doctype, fieldname))
+	settings = frappe.get_doc(doctype)
+	settings.update(values)
+	settings.save(ignore_permissions=True)
+	print(f"{doctype}: {', '.join(values)} written")
+
+
 def sync_farmer_registry():
 	"""Set the `Grievance Settings` fields given as a JSON object in $OAN_FARMER_REGISTRY.
 
 	Keys are the DocType's field names; the fields it names are set and the others are left as they are.
 	"""
 	values = json.loads(os.environ.get(FARMER_REGISTRY_ENV) or "{}")
+	_sync_single(SETTINGS_DOCTYPE, FARMER_REGISTRY_ENV, values)
+
+
+def sync_attachment_settings():
+	"""Set `Grievance Attachment Settings` from $OAN_ATTACHMENT_SETTINGS or $OAN_ATTACHMENT_* env vars."""
+	values = json.loads(os.environ.get(ATTACHMENT_SETTINGS_ENV) or "{}")
+	if not values:
+		values = {
+			field: os.environ[f"{ATTACHMENT_ENV_PREFIX}{field}"]
+			for field in ATTACHMENT_FIELDS
+			if os.environ.get(f"{ATTACHMENT_ENV_PREFIX}{field}") is not None
+		}
 	if not values:
 		return
-	meta = frappe.get_meta(SETTINGS_DOCTYPE)
-	for fieldname in values:
-		if not meta.has_field(fieldname):
-			frappe.throw(
-				_("{0}: {1} has no field `{2}`.").format(FARMER_REGISTRY_ENV, SETTINGS_DOCTYPE, fieldname)
-			)
-	settings = frappe.get_doc(SETTINGS_DOCTYPE)
-	settings.update(values)
-	settings.save(ignore_permissions=True)
-	print(f"{SETTINGS_DOCTYPE}: {', '.join(values)} written")
+	if "use_external_storage" in values:
+		values["use_external_storage"] = cint(values["use_external_storage"])
+	_sync_single(ATTACHMENT_SETTINGS_DOCTYPE, ATTACHMENT_SETTINGS_ENV, values)
