@@ -21,7 +21,8 @@
   "contact_mobile",
   "contact_email",
   "assisted_by_officer",
-  "contact_overridden",
+  "mobile_overridden",
+  "email_overridden",
   "consent_given",
   "consent_recorded_at",
   "sec_anonymity",
@@ -194,10 +195,18 @@
   },
   {
    "default": "0",
-   "description": "Set when an assisted filer supplies contact details that differ from the linked submitter profile.",
-   "fieldname": "contact_overridden",
+   "description": "Set when an assisted filer supplies a contact mobile that differs from the linked submitter profile.",
+   "fieldname": "mobile_overridden",
    "fieldtype": "Check",
-   "label": "Contact Overridden",
+   "label": "Mobile Overridden",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Set when an assisted filer supplies a contact email that differs from the linked submitter profile.",
+   "fieldname": "email_overridden",
+   "fieldtype": "Check",
+   "label": "Email Overridden",
    "read_only": 1
   },
   {

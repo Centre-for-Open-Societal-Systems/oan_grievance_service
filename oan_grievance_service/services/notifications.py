@@ -877,6 +877,12 @@ def _submitter_profile_for(recipient, grievance):
 	return grievance.submitter if user and user == recipient else None
 
 
+_OVERRIDE_FIELD_BY_CASE_FIELD = {
+	"contact_mobile": "mobile_overridden",
+	"contact_email": "email_overridden",
+}
+
+
 def _address_candidates(recipient, grievance, profile_field, user_fields, case_field):
 	"""Where to look for a recipient's contact, in order.
 
@@ -891,8 +897,9 @@ def _address_candidates(recipient, grievance, profile_field, user_fields, case_f
 	candidates = []
 	profile = _submitter_profile_for(recipient, grievance)
 	case_value = getattr(grievance, case_field, None)
-	if profile and getattr(grievance, "contact_overridden", 0) and case_value:
-		# Assisted filers can override contact details for a single case without editing the profile.
+	override_field = _OVERRIDE_FIELD_BY_CASE_FIELD.get(case_field)
+	if profile and override_field and getattr(grievance, override_field, 0) and case_value:
+		# Assisted filers can override a contact channel for a single case without editing the profile.
 		candidates.append(case_value)
 	if profile:
 		candidates.append(frappe.db.get_value("Grievance Submitter Profile", profile, profile_field))
