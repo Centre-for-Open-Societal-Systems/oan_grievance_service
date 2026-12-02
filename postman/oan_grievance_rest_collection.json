@@ -2835,6 +2835,84 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "List a farmer's documents across all their grievances",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response contains success envelope\", function () {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('status');",
+                  "    pm.expect(jsonData.status).to.eql('success');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/v1/farmers/{{farmer_id}}/documents",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "farmers",
+                "{{farmer_id}}",
+                "documents"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number, 1-indexed",
+                  "disabled": true
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page",
+                  "disabled": true
+                },
+                {
+                  "key": "document_type",
+                  "value": "None",
+                  "description": "Only documents of this type",
+                  "disabled": true
+                },
+                {
+                  "key": "scan_status",
+                  "value": "None",
+                  "description": "Only documents with this scan verdict",
+                  "disabled": true
+                },
+                {
+                  "key": "from_date",
+                  "value": "None",
+                  "description": "Uploaded on or after this date (YYYY-MM-DD)",
+                  "disabled": true
+                },
+                {
+                  "key": "to_date",
+                  "value": "None",
+                  "description": "Uploaded on or before this date (YYYY-MM-DD)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Every attachment on the grievances filed with this `farmer_id`, newest first (STG-530).\n\nOnly grievances the caller may read count, by the same rules as the grievance list: an\nofficer sees the documents of the cases on their desks, an administrator all of them.\nAnonymous grievances are left out for everyone but administrators, since listing their\nfiles under a farmer would name the submitter. As on a single case, files not yet scanned\nclean are listed with their verdict but carry no `view_url`, and `/view` refuses them."
+          },
+          "response": []
         }
       ]
     },

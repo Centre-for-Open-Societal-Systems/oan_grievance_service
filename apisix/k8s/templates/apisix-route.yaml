@@ -1081,6 +1081,7 @@ spec:
       - /v1/change-requests
       - /v1/change-requests/:name
       - /v1/charts
+      - /v1/farmers/:farmer_id/documents
       - /v1/grievance-types
       - /v1/grievance-types/:grievance_type
       - /v1/grievances
@@ -1528,6 +1529,8 @@ spec:
       - /v1/change-requests/*
       - /v1/charts
       - /v1/charts/*
+      - /v1/farmers
+      - /v1/farmers/*
       - /v1/grievance-types
       - /v1/grievance-types/*
       - /v1/grievances

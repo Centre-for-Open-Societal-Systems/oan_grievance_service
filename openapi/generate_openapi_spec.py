@@ -423,6 +423,10 @@ data(
 			"administrative_area": S(example="kebele-ET140108101008"),
 			"administrative_unit": S(nullable=True),
 			"submitter_name": S(example="Abebe Bikila"),
+			"farmer_id": S(
+				nullable=True,
+				description="Farmer ID given at filing; null when absent or the submitter's identity is hidden",
+			),
 			"contact_mobile": S(example="+251911887766", nullable=True),
 			"contact_email": S(nullable=True),
 			"assigned_officer": S(nullable=True),
@@ -608,6 +612,10 @@ data(
 			"contact_mobile": S(nullable=True),
 			"contact_email": S(nullable=True),
 			"submitter_type": S(nullable=True),
+			"farmer_id": S(
+				nullable=True,
+				description="Farmer ID given at filing; null when absent or the submitter's identity is hidden",
+			),
 			"is_anonymous": B(),
 			"assisted_by_officer": S(nullable=True),
 		},
@@ -849,6 +857,46 @@ data(
 		},
 		required=["file_name", "mime_type", "size_bytes"],
 		description="Metadata for an uploaded evidence attachment",
+	),
+)
+
+data(
+	"FarmerDocumentItem",
+	OBJ(
+		{
+			"attachment": S(description="Unique identifier of the attachment record"),
+			"ticket_number": S(example="3-001-002A-0", description="Grievance the file is attached to"),
+			"file_name": S(description="Original filename"),
+			"mime_type": S(description="MIME type of the file"),
+			"size_bytes": I(description="File size in bytes"),
+			"document_type": S(nullable=True, description="Classification of document"),
+			"timeline_entry": S(nullable=True, description="Timeline entry the file is attached to"),
+			"scan_status": S(
+				enum=["Pending", "Clean", "Infected", "Failed"], description="Antivirus scan verdict"
+			),
+			"scanned_at": S(format="date-time", nullable=True),
+			"uploaded_by_user": S(nullable=True, description="Staff user who uploaded the file"),
+			"uploaded_by_submitter": S(nullable=True, description="Submitter profile that uploaded the file"),
+			"uploaded_on": S(format="date-time"),
+			"view_url": S(
+				nullable=True,
+				description="/api/v1/attachments/{attachment_id}/view; null until the file is scanned clean",
+			),
+		},
+		required=["attachment", "ticket_number", "file_name", "mime_type", "size_bytes", "scan_status"],
+		description="One document on one of a farmer's grievances",
+	),
+)
+
+data(
+	"FarmerDocumentListData",
+	OBJ(
+		{
+			"items": ARR(REF("FarmerDocumentItem"), description="Newest first"),
+			"pagination": REF("PaginationMeta"),
+		},
+		required=["items", "pagination"],
+		description="A farmer's documents across the grievances the caller may read",
 	),
 )
 
@@ -1247,6 +1295,9 @@ ENVELOPES = {
 	"AttachmentListResponse": make_envelope(
 		"AttachmentItem", is_list=True, description="Attachment list response"
 	),
+	"FarmerDocumentListResponse": make_envelope(
+		"FarmerDocumentListData", description="Paginated list of a farmer's documents"
+	),
 	"AttachmentDownloadResponse": make_envelope(
 		"AttachmentDownloadData", description="Attachment download URL response"
 	),
@@ -1507,7 +1558,7 @@ def _determine_tag(path: str, func_name: str) -> str:
 		return "Webhooks"
 	if "/change-requests" in path or path.startswith("/api/v1/change-requests"):
 		return "Change Requests"
-	if "/attachments" in path or path.startswith("/api/v1/attachments"):
+	if "/attachments" in path or path.startswith(("/api/v1/attachments", "/api/v1/farmers")):
 		return "Attachments"
 	if any(
 		kw in path
@@ -1549,6 +1600,7 @@ def _determine_response(func_name: str, path: str, method: str) -> str | None:
 		"me": "SubmitterProfileResponse",
 		"submit_documents": "AttachmentUploadResponse",
 		"get_attachments": "AttachmentListResponse",
+		"list_farmer_documents": "FarmerDocumentListResponse",
 		"download": "AttachmentDownloadResponse",
 		"view": None,  # Binary stream
 		"delete": "DeleteAttachmentResponse",
@@ -1677,6 +1729,7 @@ SECURITY_SCHEMES = {
 PATH_PARAM_DOCS = {
 	"ticket_number": "Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)",
 	"attachment": "Unique attachment record ID",
+	"farmer_id": "Farmer ID the grievances were filed with (letters, digits and . _ : - only)",
 	"area_id_or_path": "Area ID (e.g. 'kebele-ET140108101008') or path_code ('ET.ET14.01.08.101.008')",
 	"level_code": "Unique grievance role level code (e.g. 'nodal_officer', 'department_head')",
 }
