@@ -1150,8 +1150,14 @@ def submit(**kwargs):
 		ident = _resolve_submitter_identity({"submitter": linked})
 	if ident.get("submitter"):
 		doc.submitter = ident["submitter"]
-		for fieldname in profile_fields:
-			doc.set(fieldname, ident.get(fieldname) or doc.get(fieldname))
+		if ident.get("assisted_by_officer"):
+			# Assisted filers may override name/contacts for this case without mutating the profile.
+			doc.submitter_type = ident.get("submitter_type") or doc.submitter_type
+			for fieldname in ("submitter_name", "contact_mobile", "contact_email"):
+				doc.set(fieldname, doc.get(fieldname) or ident.get(fieldname))
+		else:
+			for fieldname in profile_fields:
+				doc.set(fieldname, ident.get(fieldname) or doc.get(fieldname))
 		# Fall back to the submitter profile's location when the request omits it.
 		for fieldname in ("administrative_area", "administrative_unit"):
 			if not doc.get(fieldname) and ident.get(fieldname):
@@ -1164,6 +1170,22 @@ def submit(**kwargs):
 		doc.contact_email = None
 	elif doc.contact_mobile:
 		doc.contact_mobile = identity.validate_mobile(doc.contact_mobile)
+
+	# Record per-channel whether an assisted filer overrode the profile's contact so
+	# notifications can distinguish an intentional override from a stale snapshot.
+	if ident.get("submitter") and ident.get("assisted_by_officer"):
+		doc.mobile_overridden = (
+			1
+			if doc.contact_mobile
+			and str(doc.contact_mobile).strip() != str(ident.get("contact_mobile") or "").strip()
+			else 0
+		)
+		doc.email_overridden = (
+			1
+			if doc.contact_email
+			and str(doc.contact_email).strip() != str(ident.get("contact_email") or "").strip()
+			else 0
+		)
 
 	validate_submission_payload(doc.as_dict())
 	repeats = _similar_recent_grievances(doc, confirmed=_parse_flag(kwargs.get("confirm_new")))

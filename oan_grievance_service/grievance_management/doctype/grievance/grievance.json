@@ -21,6 +21,8 @@
   "contact_mobile",
   "contact_email",
   "assisted_by_officer",
+  "mobile_overridden",
+  "email_overridden",
   "consent_given",
   "consent_recorded_at",
   "sec_anonymity",
@@ -190,6 +192,22 @@
    "fieldtype": "Link",
    "label": "Assisted By (Development Agent)",
    "options": "User"
+  },
+  {
+   "default": "0",
+   "description": "Set when an assisted filer supplies a contact mobile that differs from the linked submitter profile.",
+   "fieldname": "mobile_overridden",
+   "fieldtype": "Check",
+   "label": "Mobile Overridden",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Set when an assisted filer supplies a contact email that differs from the linked submitter profile.",
+   "fieldname": "email_overridden",
+   "fieldtype": "Check",
+   "label": "Email Overridden",
+   "read_only": 1
   },
   {
    "description": "The submitter's agreement to the processing of their personal data. Required on every channel; for IVR and assisted submissions the officer records that it was read out and given.",
