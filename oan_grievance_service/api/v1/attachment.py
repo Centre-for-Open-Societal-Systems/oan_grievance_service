@@ -20,19 +20,28 @@ An upload is not stored and then checked. It is checked and then stored:
    officer's browser.
 """
 
+from datetime import date
+from typing import Literal
+
 import frappe
-from frappe import _
+from frappe import N_, _
+from frappe.utils import add_days
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
+	PageParams,
 	handle_api_errors,
+	page_meta,
 	require_permission,
+	require_role,
 	success_response,
+	to_tz_aware_iso,
 	validate_request,
 )
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from werkzeug.wrappers import Response
 
 from oan_grievance_service import permissions
+from oan_grievance_service.api.v1._schemas import FarmerId, Text, blank_to_none, refuse
 
 
 class UploadedFile:
@@ -150,8 +159,14 @@ from oan_grievance_service.grievance_management.doctype.grievance_attachment.gri
 	SCAN_PENDING,
 )
 from oan_grievance_service.services import audit, scanning, sla, storage
+from oan_grievance_service.services import constants as C
 
 route = prefixed("/api/v1/attachments")
+farmer_route = prefixed("/api/v1/farmers")
+
+# Who may list a farmer's documents across grievances: the staff who work cases, and the review
+# officers who read them. Each still sees only the grievances their desks give them.
+FARMER_DOCUMENT_ROLES = [*C.STAFF_ROLES, C.ROLE_REVIEW_OFFICER]
 
 # A grievance is evidence, not a file share. The prototype shows a small panel, and
 # an unbounded one is a denial-of-service surface on a public intake form.
@@ -497,6 +512,130 @@ def get_attachments(ticket_number: str | None = None, grievance: str | None = No
 	)
 
 	return success_response(data=rows, message=_("Attachments fetched"))
+
+
+class FarmerDocumentsRequest(PageParams):
+	model_config = ConfigDict(extra="allow")
+
+	farmer_id: FarmerId = Field(..., title=N_("Farmer ID"), description="Farmer whose documents to list")
+	document_type: Text | None = Field(None, max_length=140, description="Only documents of this type")
+	scan_status: Literal["Pending", "Clean", "Infected", "Failed"] | None = Field(
+		None, description="Only documents with this scan verdict"
+	)
+	from_date: date | None = Field(None, description="Uploaded on or after this date (YYYY-MM-DD)")
+	to_date: date | None = Field(None, description="Uploaded on or before this date (YYYY-MM-DD)")
+
+	_blank = field_validator("document_type", "scan_status", "from_date", "to_date", mode="before")(
+		blank_to_none
+	)
+
+	@model_validator(mode="after")
+	def _dates_in_order(self):
+		if self.from_date and self.to_date and self.from_date > self.to_date:
+			refuse("to_date", "date_range_reversed", "To date must not be before from date.", self.to_date)
+		return self
+
+
+@farmer_route(
+	"/<farmer_id>/documents",
+	methods=("GET",),
+	summary="List a farmer's documents across all their grievances",
+	tier="officer-core",
+)
+@validate_request(FarmerDocumentsRequest)
+@handle_api_errors
+@require_role(FARMER_DOCUMENT_ROLES)
+def list_farmer_documents(
+	farmer_id: str,
+	page: int | str = 1,
+	page_size: int | str = 20,
+	document_type: str | None = None,
+	scan_status: str | None = None,
+	from_date: date | str | None = None,
+	to_date: date | str | None = None,
+	**kwargs,
+):
+	"""Every attachment on the grievances filed with this `farmer_id`, newest first.
+
+	Only grievances the caller may read count, by the same rules as the grievance list: an
+	officer sees the documents of the cases on their desks, an administrator all of them.
+	Anonymous grievances are left out for everyone but administrators, since listing their
+	files under a farmer would name the submitter. As on a single case, files not yet scanned
+	clean are listed with their verdict but carry no `view_url`, and `/view` refuses them.
+	"""
+	from oan_grievance_service.services import ticket_number as tn
+
+	page, page_size = int(page), int(page_size)
+	cases = frappe.get_list(
+		"Grievance",
+		filters=permissions.farmer_filters(farmer_id),
+		fields=["name", "ticket_number"],
+		limit_page_length=0,
+	)
+	ticket_of = {case.name: case.ticket_number for case in cases}
+
+	rows, total = [], 0
+	if ticket_of:
+		filters = [["grievance", "in", list(ticket_of)]]
+		if document_type:
+			filters.append(["document_type", "=", document_type])
+		if scan_status:
+			filters.append(["scan_status", "=", scan_status])
+		if from_date:
+			filters.append(["creation", ">=", f"{from_date} 00:00:00"])
+		if to_date:
+			filters.append(["creation", "<", f"{add_days(to_date, 1)} 00:00:00"])
+
+		total = frappe.db.count("Grievance Attachment", filters)
+		rows = frappe.get_all(
+			"Grievance Attachment",
+			filters=filters,
+			fields=[
+				"name",
+				"grievance",
+				"file_name",
+				"mime_type",
+				"size_bytes",
+				"document_type",
+				"timeline_entry",
+				"scan_status",
+				"scanned_at",
+				"uploaded_by_user",
+				"uploaded_by_submitter",
+				"creation",
+			],
+			order_by="creation desc, name desc",
+			offset=(page - 1) * page_size,
+			limit=page_size,
+		)
+
+	items = [
+		{
+			"attachment": row.name,
+			"ticket_number": tn.display(ticket_of[row.grievance]),
+			"file_name": row.file_name,
+			"mime_type": row.mime_type,
+			"size_bytes": row.size_bytes,
+			"document_type": row.document_type,
+			"timeline_entry": row.timeline_entry,
+			"scan_status": row.scan_status,
+			"scanned_at": to_tz_aware_iso(row.scanned_at),
+			"uploaded_by_user": row.uploaded_by_user,
+			"uploaded_by_submitter": row.uploaded_by_submitter,
+			"uploaded_on": to_tz_aware_iso(row.creation),
+			"view_url": f"/api/v1/attachments/{row.name}/view" if row.scan_status == SCAN_CLEAN else None,
+		}
+		for row in rows
+	]
+
+	audit.record_access(audit.ACTION_VIEW_FARMER_DOCUMENTS, scope=f"farmer_id={farmer_id}")
+
+	meta = page_meta(total, page, page_size)
+	return success_response(
+		data={"items": items, "pagination": meta},
+		pagination=meta,
+		message=_("Farmer documents retrieved successfully"),
+	)
 
 
 @route(
