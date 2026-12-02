@@ -14,6 +14,7 @@ from frappe.utils import cint
 IAM_SERVICE_DOCTYPE = "OAN IAM Service"
 IAM_SERVICES_ENV = "OAN_IAM_SERVICES"
 FARMER_REGISTRY_ENV = "OAN_FARMER_REGISTRY"
+MDS_GEOGRAPHY_ENV = "OAN_MDS_GEOGRAPHY"
 SETTINGS_DOCTYPE = "Grievance Settings"
 ATTACHMENT_SETTINGS_DOCTYPE = "Grievance Attachment Settings"
 ATTACHMENT_SETTINGS_ENV = "OAN_ATTACHMENT_SETTINGS"
@@ -83,6 +84,14 @@ def sync_farmer_registry():
 	"""
 	values = json.loads(os.environ.get(FARMER_REGISTRY_ENV) or "{}")
 	_sync_single(SETTINGS_DOCTYPE, FARMER_REGISTRY_ENV, values)
+
+
+def sync_mds_geography():
+	"""Set the MDS geography fields on `Grievance Settings` from $OAN_MDS_GEOGRAPHY."""
+	values = json.loads(os.environ.get(MDS_GEOGRAPHY_ENV) or "{}")
+	if "mds_geo_sync_enabled" in values:
+		values["mds_geo_sync_enabled"] = cint(values["mds_geo_sync_enabled"])
+	_sync_single(SETTINGS_DOCTYPE, MDS_GEOGRAPHY_ENV, values)
 
 
 def sync_attachment_settings():
