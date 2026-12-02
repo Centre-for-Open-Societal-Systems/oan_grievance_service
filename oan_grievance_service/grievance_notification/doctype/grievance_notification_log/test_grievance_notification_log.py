@@ -378,6 +378,13 @@ class TestDeliveryAddresses(NotificationCase):
 		# The case still says CASE_EMAIL; the profile is the contact of record.
 		self.assertEqual(notifications._deliverable_email(SYNTHETIC_USER, self.grievance), PROFILE_EMAIL)
 
+	def test_assisted_case_override_wins_over_registered_profile(self):
+		# An assisted filer manually overrode the contact details for this case.
+		frappe.db.set_value("Grievance", self.grievance.name, "assisted_by_officer", "Administrator")
+		self.grievance.reload()
+		self.assertEqual(notifications._deliverable_email(SYNTHETIC_USER, self.grievance), CASE_EMAIL)
+		self.assertEqual(notifications._deliverable_mobile(SYNTHETIC_USER, self.grievance), "+251911111111")
+
 	def test_login_email_is_the_fallback_when_the_profile_has_none(self):
 		frappe.db.set_value("Grievance Submitter Profile", self.profile.name, "contact_email", None)
 		if not self.has_login_email:

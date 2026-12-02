@@ -41,11 +41,14 @@ def find_farmer(fayda_id: str) -> dict:
 	if not hit:
 		frappe.throw(_("No farmer with Fayda ID '{0}' was found.").format(fayda_id), frappe.DoesNotExistError)
 
-	return {
+	result = {
 		"registry_id": hit["internal_record_id"],
 		"fayda_id": wanted,
 		"submitter_name": hit.get("record_name"),
 	}
+	_cache_registry_fayda(result["registry_id"], wanted)
+	_sync_profile_from_registry(wanted, submitter_name=result["submitter_name"])
+	return result
 
 
 def farmer_contact_details(registry_id: str) -> dict:
@@ -67,7 +70,7 @@ def farmer_contact_details(registry_id: str) -> dict:
 		)
 		_merge_tab_rows(record, sections)
 
-	return {
+	details = {
 		"registry_id": registry_id,
 		"contact_mobile": _primary_phone(record),
 		"contact_email": record.get("email") or record.get("email_address"),
@@ -76,6 +79,71 @@ def farmer_contact_details(registry_id: str) -> dict:
 		"woreda": record.get("woreda_name"),
 		"kebele": record.get("kebele_name"),
 	}
+	fayda_id = _digits(record.get("foundational_id")) or _cached_registry_fayda(registry_id)
+	if fayda_id:
+		_sync_profile_from_registry(
+			fayda_id,
+			submitter_name=record.get("record_name") or record.get("full_name"),
+			contact_mobile=details["contact_mobile"],
+			contact_email=details["contact_email"],
+		)
+	return details
+
+
+def _cache_registry_fayda(registry_id: str, fayda_id: str) -> None:
+	if registry_id and fayda_id:
+		frappe.cache().set_value(f"farmer_registry:fayda:{registry_id}", fayda_id, expires_in_sec=600)
+
+
+def _cached_registry_fayda(registry_id: str) -> str | None:
+	if not registry_id:
+		return None
+	return frappe.cache().get_value(f"farmer_registry:fayda:{registry_id}") or None
+
+
+def _sync_profile_from_registry(
+	fayda_id: str,
+	*,
+	submitter_name: str | None = None,
+	contact_mobile: str | None = None,
+	contact_email: str | None = None,
+) -> None:
+	"""Refresh an existing Fayda-linked Submitter Profile from a registry lookup."""
+	from oan_grievance_service.services import identity
+
+	profile_name = frappe.db.get_value(
+		"Grievance Submitter Profile",
+		{"dedupe_key": f"{identity.SCHEME_FAYDA}:{fayda_id}"},
+		"name",
+	)
+	if not profile_name:
+		return
+
+	updates = {}
+	if submitter_name and str(submitter_name).strip():
+		updates["submitter_name"] = str(submitter_name).strip()
+	if contact_mobile and str(contact_mobile).strip():
+		try:
+			updates["contact_mobile"] = identity.validate_mobile(str(contact_mobile).strip())
+		except frappe.ValidationError:
+			pass
+	if contact_email and str(contact_email).strip():
+		updates["contact_email"] = str(contact_email).strip()
+
+	if not updates:
+		return
+
+	profile = frappe.get_doc("Grievance Submitter Profile", profile_name)
+	changed = False
+	for fieldname, value in updates.items():
+		if profile.get(fieldname) != value:
+			profile.set(fieldname, value)
+			changed = True
+	if changed:
+		profile.save(ignore_permissions=True)
+		if not frappe.flags.in_test and getattr(frappe, "request", None) and frappe.request.method == "GET":
+			# GET requests do not auto-commit in Frappe, so persist the synced profile explicitly.
+			frappe.db.commit()  # nosemgrep
 
 
 def _registry() -> tuple[str, str]:

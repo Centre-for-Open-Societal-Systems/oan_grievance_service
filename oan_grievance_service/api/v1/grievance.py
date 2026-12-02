@@ -1150,8 +1150,14 @@ def submit(**kwargs):
 		ident = _resolve_submitter_identity({"submitter": linked})
 	if ident.get("submitter"):
 		doc.submitter = ident["submitter"]
-		for fieldname in profile_fields:
-			doc.set(fieldname, ident.get(fieldname) or doc.get(fieldname))
+		if ident.get("assisted_by_officer"):
+			# Assisted filers may override name/contacts for this case without mutating the profile.
+			doc.submitter_type = ident.get("submitter_type") or doc.submitter_type
+			for fieldname in ("submitter_name", "contact_mobile", "contact_email"):
+				doc.set(fieldname, doc.get(fieldname) or ident.get(fieldname))
+		else:
+			for fieldname in profile_fields:
+				doc.set(fieldname, ident.get(fieldname) or doc.get(fieldname))
 		# Fall back to the submitter profile's location when the request omits it.
 		for fieldname in ("administrative_area", "administrative_unit"):
 			if not doc.get(fieldname) and ident.get(fieldname):

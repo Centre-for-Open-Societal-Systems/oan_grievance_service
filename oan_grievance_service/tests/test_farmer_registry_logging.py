@@ -91,3 +91,50 @@ class TestFarmerRegistryLogging(FrappeTestCase):
 		self.addCleanup(setattr, frappe.local, "request_id", None)
 		captured = self._post(a_reply(status=500))
 		self.assertEqual(captured.named("farmer_registry.error")[0]["correlation_id"], "trace-abc-12345")
+
+
+class TestFarmerRegistryProfileSync(FrappeTestCase):
+	def test_registry_lookup_updates_existing_fayda_profile(self):
+		fayda = "0000202611240009"
+		profile = frappe.get_doc(
+			{
+				"doctype": "Grievance Submitter Profile",
+				"submitter_type": "Individual Farmer",
+				"submitter_name": "Stale Name",
+				"contact_mobile": "+251911000001",
+				"contact_email": "stale@example.com",
+				"dedupe_key": f"fayda:{fayda}",
+				"active": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.delete_doc, "Grievance Submitter Profile", profile.name, force=True)
+
+		with (
+			mock.patch.object(
+				farmer_registry, "_registry", return_value=("https://registry.example.org", "reg-1")
+			),
+			mock.patch.object(farmer_registry, "_forwarded_session", return_value=mock.Mock()),
+			mock.patch.object(
+				farmer_registry,
+				"_post",
+				side_effect=[
+					[
+						{
+							"internal_record_id": "REC-9",
+							"foundational_id": fayda,
+							"record_name": "Registry Name",
+						}
+					],
+					{"foundational_id": fayda, "record_name": "Registry Name", "email": "fresh@example.com"},
+					[{"records": [{"phone_number": "+251911223344", "is_primary": True}]}],
+					[],
+				],
+			),
+		):
+			farmer_registry.find_farmer(fayda)
+			farmer_registry.farmer_contact_details("REC-9")
+
+		profile.reload()
+		self.assertEqual(profile.submitter_name, "Registry Name")
+		self.assertEqual(profile.contact_mobile, "+251911223344")
+		self.assertEqual(profile.contact_email, "fresh@example.com")
