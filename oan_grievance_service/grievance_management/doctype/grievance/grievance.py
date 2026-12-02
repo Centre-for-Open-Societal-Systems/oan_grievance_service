@@ -538,6 +538,20 @@ class Grievance(Document):
 
 			# A rule of the SLA configuration may give the new type other SLA days.
 			sla.follow_type_change(self)
+		self.send_guest_link_if_now_sensitive()
+
+	def send_guest_link_if_now_sensitive(self):
+		"""Send the submitter the link and PIN when the case has just become sensitive (STG-528).
+
+		Only for a save of an existing case: a new one gets its link at filing. Eligibility (anonymous,
+		reachable, not closed) and "never twice" are `guest_access.issue_for`'s to decide.
+		"""
+		before = self.get_doc_before_save()
+		if not before or before.is_sensitive or not self.is_sensitive:
+			return
+		from oan_grievance_service.services import guest_access
+
+		guest_access.issue_on_reclassification(self)
 
 	def react_to_approved_change(self):
 		"""Fields that move with a requested change."""
