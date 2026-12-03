@@ -586,8 +586,8 @@ paths:
           type: string
           default: null
           nullable: true
-        description: Only this farmer's grievances. Anonymous grievances are left out unless the caller
-          is an administrator.
+        description: Only this farmer's grievances. An anonymous grievance is included only for an administrator
+          and for the submitter whose own profile is on it.
       - name: from_date
         in: query
         required: false
@@ -2183,15 +2183,19 @@ paths:
       description: 'Every attachment on the grievances filed with this `farmer_id`, newest first.
 
 
-        Only grievances the caller may read count, by the same rules as the grievance list: an
+        Only grievances the caller may read count, by the same rules as the grievance list: a
 
-        officer sees the documents of the cases on their desks, an administrator all of them.
+        submitter sees their own cases, a development agent the cases they filed for someone, an
 
-        Anonymous grievances are left out for everyone but administrators, since listing their
+        officer the cases on their desks, an administrator all of them. An anonymous grievance
 
-        files under a farmer would name the submitter. As on a single case, files not yet scanned
+        counts only for an administrator and for the submitter whose own profile is on it, since
 
-        clean are listed with their verdict but carry no `view_url`, and `/view` refuses them.'
+        listing its files under a farmer would name the submitter. As on a single case, files not
+
+        yet scanned clean are listed with their verdict but carry no `view_url`, and `/view`
+
+        refuses them. The answer is personal data scoped to the caller: never cached.'
       operationId: get_api_v1_farmers_farmer_id_documents
       responses:
         '200':
@@ -2284,7 +2288,7 @@ paths:
           type: string
           default: null
           nullable: true
-        description: Uploaded on or after this date (YYYY-MM-DD)
+        description: Uploaded on or after this date (YYYY-MM-DD, the site's time zone)
       - name: to_date
         in: query
         required: false
@@ -2293,9 +2297,9 @@ paths:
           type: string
           default: null
           nullable: true
-        description: Uploaded on or before this date (YYYY-MM-DD)
+        description: Uploaded on or before this date (YYYY-MM-DD, the site's time zone)
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.list_farmer_documents
-      x-gateway-tier: officer-core
+      x-gateway-tier: citizen-intake
       security:
       - BearerAuth: []
   /api/v1/attachments/{attachment_id}/view:
@@ -10558,9 +10562,11 @@ components:
           description: Original filename
         mime_type:
           type: string
+          nullable: true
           description: MIME type of the file
         size_bytes:
           type: integer
+          nullable: true
           description: File size in bytes
         document_type:
           type: string
@@ -10601,9 +10607,8 @@ components:
       - attachment
       - ticket_number
       - file_name
-      - mime_type
-      - size_bytes
       - scan_status
+      - uploaded_on
       description: One document on one of a farmer's grievances
     FarmerDocumentListData:
       type: object

@@ -867,8 +867,8 @@ data(
 			"attachment": S(description="Unique identifier of the attachment record"),
 			"ticket_number": S(example="3-001-002A-0", description="Grievance the file is attached to"),
 			"file_name": S(description="Original filename"),
-			"mime_type": S(description="MIME type of the file"),
-			"size_bytes": I(description="File size in bytes"),
+			"mime_type": S(nullable=True, description="MIME type of the file"),
+			"size_bytes": I(nullable=True, description="File size in bytes"),
 			"document_type": S(nullable=True, description="Classification of document"),
 			"timeline_entry": S(nullable=True, description="Timeline entry the file is attached to"),
 			"scan_status": S(
@@ -883,7 +883,7 @@ data(
 				description="/api/v1/attachments/{attachment_id}/view; null until the file is scanned clean",
 			),
 		},
-		required=["attachment", "ticket_number", "file_name", "mime_type", "size_bytes", "scan_status"],
+		required=["attachment", "ticket_number", "file_name", "scan_status", "uploaded_on"],
 		description="One document on one of a farmer's grievances",
 	),
 )
