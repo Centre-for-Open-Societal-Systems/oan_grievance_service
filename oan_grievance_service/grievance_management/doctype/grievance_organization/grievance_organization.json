@@ -235,7 +235,7 @@
    "role": "Grievance Review Officer"
   },
   {
-   "if_owner": 1,
+   "create": 1,
    "read": 1,
    "role": "Grievance Submitter"
   }

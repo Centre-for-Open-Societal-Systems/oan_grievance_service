@@ -31,7 +31,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_
 
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, blank_to_none
 from oan_grievance_service.services import organization as service
-from oan_grievance_service.services.constants import ADMIN_READ_ROLES, ROLE_SUBMITTER
+from oan_grievance_service.services.constants import ADMIN_READ_ROLES
 from oan_grievance_service.services.identity import REGISTRATION_PATTERN
 
 route = prefixed("/api/v1/orgs")
@@ -199,7 +199,7 @@ def organization_record(org) -> dict:
 
 @route("", methods=("POST",), summary="Register an organization", tier="citizen-intake")
 @handle_api_errors
-@require_role([ROLE_SUBMITTER])
+@require_permission("Grievance Organization", "create")
 @validate_request(CreateOrganization)
 @api_doc(
 	summary="Register an organization",
@@ -220,7 +220,7 @@ def register_organization(**kwargs):
 
 @route("/me", methods=("GET",), summary="Get my organization", tier="citizen-intake")
 @handle_api_errors
-@require_role([ROLE_SUBMITTER])
+@require_permission("Grievance Organization", "read")
 @api_doc(
 	summary="Get my organization",
 	description="The organization the caller is the authorized representative of, with its "
@@ -234,8 +234,9 @@ def get_my_organization(**kwargs):
 
 
 @route("/me", methods=("PATCH",), summary="Update my organization", tier="citizen-intake")
+# A representative edits through the service, which saves past DocPerm, so the gate is read access.
 @handle_api_errors
-@require_role([ROLE_SUBMITTER])
+@require_permission("Grievance Organization", "read")
 @validate_request(UpdateOrganization, exclude_unset=True)
 @api_doc(
 	summary="Update my organization",

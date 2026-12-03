@@ -49,12 +49,14 @@ permission_query_conditions = {
 	"Grievance": "oan_grievance_service.permissions.grievance_query_conditions",
 	"Grievance Response Template": "oan_grievance_service.permissions.response_template_query_conditions",
 	"Notification": "oan_grievance_service.permissions.notification_query_conditions",
+	"Grievance Organization": "oan_grievance_service.permissions.organization_query_conditions",
 }
 
 has_permission = {
 	"Grievance": "oan_grievance_service.permissions.has_grievance_permission",
 	"Grievance Response Template": "oan_grievance_service.permissions.has_response_template_permission",
 	"Notification": "oan_grievance_service.permissions.has_notification_permission",
+	"Grievance Organization": "oan_grievance_service.permissions.has_organization_permission",
 	# A Desk Head's DocPerm write on these is narrowed to the records and categories they head.
 	"Grievance RBAC Assignment": "oan_grievance_service.permissions.has_rbac_assignment_permission",
 	"Grievance Type": "oan_grievance_service.permissions.has_grievance_type_permission",

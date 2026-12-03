@@ -549,6 +549,28 @@ def has_response_template_permission(doc, ptype="read", user=None):
 	return any(fits(scope) for scope in scopes)
 
 
+def _is_representative(user):
+	"""A submitter with no staff or review role: it sees only the organization it represents."""
+	roles = set(frappe.get_roles(user))
+	return ROLE_SUBMITTER in roles and not roles & (STAFF_ROLES | {ROLE_REVIEW_OFFICER})
+
+
+def organization_query_conditions(user=None):
+	"""A representative lists only their own organization."""
+	user = user or frappe.session.user
+	if not _is_representative(user):
+		return ""
+	return f"`tabGrievance Organization`.representative_user = {frappe.db.escape(user)}"
+
+
+def has_organization_permission(doc, ptype="read", user=None):
+	"""Per-document check. Mirrors the list condition; a new organization has no representative yet."""
+	user = user or frappe.session.user
+	if ptype == "create" or not _is_representative(user):
+		return None
+	return doc.get("representative_user") == user
+
+
 def notification_query_conditions(user=None):
 	"""Grievance roles reach only Grievance notifications; core's Notification belongs to every app."""
 	user = user or frappe.session.user
