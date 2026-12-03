@@ -26,7 +26,6 @@ from oan_auth_service.api.utils import (
 	handle_api_errors,
 	page_meta,
 	require_permission,
-	require_role,
 	success_response,
 	validate_request,
 )
@@ -195,7 +194,7 @@ def _category_records(docs: list) -> list[dict]:
 
 @route("/service-categories", methods=("GET",), summary="List service categories", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance Service Category", "report")
 @validate_request(ListServiceCategories)
 @api_doc(
 	summary="List service categories",
@@ -256,7 +255,7 @@ def list_service_categories(
 	"/service-categories/<category>", methods=("GET",), summary="Get a service category", tier="officer-core"
 )
 @handle_api_errors
-@require_role(DESK_HEAD_READ_ROLES)
+@require_permission("Grievance Service Category", "report")
 @validate_request(CategoryRef)
 @api_doc(
 	summary="Get a service category",
@@ -514,7 +513,7 @@ def _routing_value(doc, field: str):
 
 @route("/grievance-types", methods=("GET",), summary="List grievance types", tier="officer-core")
 @handle_api_errors
-@require_role(DESK_HEAD_READ_ROLES)
+@require_permission("Grievance Type", "report")
 @validate_request(ListGrievanceTypes)
 @api_doc(
 	summary="List grievance types",
@@ -560,7 +559,7 @@ def list_grievance_types(
 	"/grievance-types/<grievance_type>", methods=("GET",), summary="Get a grievance type", tier="officer-core"
 )
 @handle_api_errors
-@require_role(DESK_HEAD_READ_ROLES)
+@require_permission("Grievance Type", "report")
 @validate_request(TypeRef)
 @api_doc(
 	summary="Get a grievance type",

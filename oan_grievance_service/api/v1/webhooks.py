@@ -9,7 +9,12 @@ from datetime import datetime
 
 from frappe import _
 from oan_auth_service.api.router import prefixed
-from oan_auth_service.api.utils import handle_api_errors, require_role, success_response, validate_request
+from oan_auth_service.api.utils import (
+	handle_api_errors,
+	require_permission,
+	success_response,
+	validate_request,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 from oan_grievance_service.api.v1._options import public_status
@@ -67,7 +72,7 @@ class IvrGrievanceRequest(BaseModel):
 )
 @validate_request(IvrGrievanceRequest)
 @handle_api_errors
-@require_role(IVR_ROLES)
+@require_permission("Grievance", "create")
 def ivr_grievance(**kwargs):
 	"""Send JSON, or multipart/form-data to attach the call's audio (MP3, up to 10 MB).
 

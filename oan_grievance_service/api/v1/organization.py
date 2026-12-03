@@ -23,7 +23,6 @@ from oan_auth_service.api.utils import (
 	handle_api_errors,
 	page_meta,
 	require_permission,
-	require_role,
 	success_response,
 	validate_request,
 )
@@ -31,7 +30,6 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_
 
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, blank_to_none
 from oan_grievance_service.services import organization as service
-from oan_grievance_service.services.constants import ADMIN_READ_ROLES
 from oan_grievance_service.services.identity import REGISTRATION_PATTERN
 
 route = prefixed("/api/v1/orgs")
@@ -256,7 +254,7 @@ def update_my_organization(**kwargs):
 
 @route("", methods=("GET",), summary="List organizations", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance Organization", "report")
 @validate_request(ListOrganizations)
 @api_doc(
 	summary="List organizations",
@@ -277,7 +275,7 @@ def list_organizations(**kwargs):
 
 @route("/<org_id>", methods=("GET",), summary="Get an organization", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance Organization", "report")
 @validate_request(OrganizationRef)
 @api_doc(
 	summary="Get an organization",

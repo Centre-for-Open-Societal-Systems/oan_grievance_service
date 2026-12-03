@@ -35,7 +35,7 @@ from oan_auth_service.api.utils import (
 	check_rate_limit,
 	handle_api_errors,
 	page_meta,
-	require_role,
+	require_permission,
 	success_response,
 	validate_email_string,
 	validate_request,
@@ -46,7 +46,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, PersonName, blank_to_none
 from oan_grievance_service.permissions import is_unrestricted
 from oan_grievance_service.services import officer as service
-from oan_grievance_service.services.constants import ADMIN_READ_ROLES, ADMIN_ROLES, ROLE_DESK_HEAD
+from oan_grievance_service.services.constants import ADMIN_ROLES, ROLE_DESK_HEAD
 
 DESK_HEAD_ROLES = [*ADMIN_ROLES, ROLE_DESK_HEAD]
 
@@ -294,7 +294,7 @@ class ListOfficers(PageParams, OfficerFilters):
 
 @route("", methods=("GET",), summary="List officers", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance RBAC Assignment", "report")
 @validate_request(ListOfficers)
 @api_doc(
 	summary="List officers",
@@ -351,7 +351,7 @@ def list_officers(
 	"/candidates", methods=("GET",), summary="List accounts that can be made officers", tier="officer-core"
 )
 @handle_api_errors
-@require_role(DESK_HEAD_ROLES)
+@require_permission("Grievance RBAC Assignment", "write")
 @validate_request(CandidatesQuery)
 @api_doc(
 	summary="List accounts that can be made officers",
@@ -373,7 +373,7 @@ def officer_candidates(role: str = "Officer", q: str | None = None, limit: int |
 # Registered before `/<officer>` so the dynamic route never captures "status-counts".
 @route("/status-counts", methods=("GET",), summary="Count officers by status", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance RBAC Assignment", "report")
 @validate_request(StatusCountsQuery)
 @api_doc(
 	summary="Count officers by status",
@@ -414,7 +414,7 @@ def officer_status_counts(
 
 @route("/<officer>", methods=("GET",), summary="Get an officer", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance RBAC Assignment", "report")
 @validate_request(OfficerRef)
 @api_doc(
 	summary="Get an officer",
@@ -432,7 +432,7 @@ def get_officer(officer: str, **kwargs):
 
 @route("", methods=("POST",), summary="Create an officer", tier="officer-core")
 @handle_api_errors
-@require_role(DESK_HEAD_ROLES)
+@require_permission("Grievance RBAC Assignment", "write")
 @validate_request(CreateOfficer)
 @api_doc(
 	summary="Create an officer",
@@ -497,7 +497,7 @@ def create_officer(
 
 @route("/<officer>", methods=("PATCH",), summary="Update an officer", tier="officer-core")
 @handle_api_errors
-@require_role(DESK_HEAD_ROLES)
+@require_permission("Grievance RBAC Assignment", "write")
 @validate_request(UpdateOfficer, exclude_unset=True)
 @api_doc(
 	summary="Update an officer",
@@ -527,7 +527,7 @@ def update_officer(officer: str, **kwargs):
 	tier="officer-core",
 )
 @handle_api_errors
-@require_role(ADMIN_ROLES)
+@require_permission("Grievance Settings", "write")
 @validate_request(ResetTemporaryPassword)
 @api_doc(
 	summary="Issue a new temporary password",

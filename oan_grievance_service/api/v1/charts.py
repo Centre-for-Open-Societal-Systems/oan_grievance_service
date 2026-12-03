@@ -40,7 +40,6 @@ from oan_auth_service.api.utils import (
 	handle_api_errors,
 	parse_multi_value,
 	require_permission,
-	require_role,
 	success_response,
 )
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -222,7 +221,7 @@ def _is_admin():
 	roles=CHARTS_ROLES,
 )
 @handle_api_errors
-@require_role(CHARTS_ROLES)
+@require_permission("Grievance", "report")
 def get_charts(charts: str | None = None, **kwargs):
 	"""Several charts in one round trip, each built and cached on its own.
 
