@@ -235,9 +235,11 @@
    "role": "Grievance Review Officer"
   },
   {
+   "create": 1,
    "if_owner": 1,
    "read": 1,
-   "role": "Grievance Submitter"
+   "role": "Grievance Submitter",
+   "write": 1
   }
  ],
  "row_format": "Dynamic",

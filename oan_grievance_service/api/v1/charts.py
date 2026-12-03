@@ -39,6 +39,7 @@ from oan_auth_service.api.utils import (
 	error_response,
 	handle_api_errors,
 	parse_multi_value,
+	require_permission,
 	require_role,
 	success_response,
 )
@@ -301,7 +302,7 @@ def _public_endpoint(chart_id):
 		return _public_chart(chart_id, kwargs)
 
 	get_public_chart.__name__ = get_public_chart.__qualname__ = f"get_public_chart_{chart_id}"
-	return handle_api_errors(require_role(PUBLIC_CHART_ROLES)(get_public_chart))
+	return handle_api_errors(require_permission("Grievance Stat Daily", "read")(get_public_chart))
 
 
 for _chart_id in dashboard.PUBLIC_CHARTS:

@@ -1925,7 +1925,7 @@ def _change_response(doc, req, applied_message, pending_message, **extra):
 )
 @validate_request(ReassignGrievanceRequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def reassign(
 	ticket_number: str,
 	target_department: str | None = None,
@@ -2137,7 +2137,7 @@ def decide_reassignment(ticket_number: str, decision: str, note: str | None = No
 )
 @validate_request(DeferSLARequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def defer_sla(
 	ticket_number: str,
 	additional_days: int,

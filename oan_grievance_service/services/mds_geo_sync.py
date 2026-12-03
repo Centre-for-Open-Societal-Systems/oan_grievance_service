@@ -17,6 +17,8 @@ from frappe.utils import cint, now_datetime
 from frappe.utils.nestedset import rebuild_tree
 from oan_auth_service.api import operational_log as oplog
 
+from oan_grievance_service.services import ticket_number
+
 DOCTYPE = "Grievance Administrative Area"
 JOB_METHOD = "oan_grievance_service.services.mds_geo_sync.sync_from_mds"
 JOB_QUEUE = "long"
@@ -125,14 +127,16 @@ def _apply_units(units: list[dict], leaf_levels: set[str]) -> dict:
 	}
 	world_name = frappe.db.get_value(DOCTYPE, {"area_name": "World", "depth": 0}, "name")
 
-	created, updated, unchanged = 0, 0, 0
+	created, updated, unchanged, deactivated = 0, 0, 0, 0
 	tree_dirty = False
+	seen_codes: set[str] = set()
 
 	with _bulk_tree_insert():
 		for unit in units:
 			code = (unit.get("unit_id") or "").strip()
 			if not code:
 				continue
+			seen_codes.add(code)
 			level_raw = (unit.get("level") or "").strip().lower()
 			level_name = _LEVEL_MAP.get(level_raw, "Other")
 			parent_code = (unit.get("parent_unit_id") or "").strip()
@@ -192,10 +196,23 @@ def _apply_units(units: list[dict], leaf_levels: set[str]) -> dict:
 				tree_dirty = True
 				created += 1
 
+	for code, row in existing.items():
+		if code in seen_codes or row.name == world_name or code == ticket_number.UNLOCATED_AREA_CODE:
+			continue
+		if cint(row.is_active):
+			frappe.db.set_value(DOCTYPE, row.name, "is_active", 0, update_modified=False)
+			deactivated += 1
+
 	if tree_dirty:
 		rebuild_tree(DOCTYPE)
 
-	return {"created": created, "updated": updated, "unchanged": unchanged, "total": len(units)}
+	return {
+		"created": created,
+		"updated": updated,
+		"unchanged": unchanged,
+		"deactivated": deactivated,
+		"total": len(units),
+	}
 
 
 def _fetch_all_units(base_url: str, version: int | None = None) -> list[dict]:

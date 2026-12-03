@@ -681,6 +681,7 @@ def seed_all():
 		"service_provider_sources": seed_service_provider_sources(),
 		"response_templates": seed_response_templates(),
 		"notification_recipient_field": seed_recipient_custom_field(),
+		"notification_permissions": seed_notification_permissions(),
 		"notifications": seed_notifications(),
 		"administrative_areas": seed_administrative_areas(),
 		"region_ticket_codes": seed_region_ticket_codes(),
@@ -1296,6 +1297,24 @@ def seed_recipient_custom_field():
 		created.append("Notification-grievance_recipient")
 
 	return created
+
+
+def seed_notification_permissions():
+	"""Grant Notification read/write permissions for grievance roles via Custom DocPerm."""
+	from frappe.permissions import add_permission, update_permission_property
+
+	role_perms = (
+		(C.ROLE_OFFICER, ("read",)),
+		(C.ROLE_REVIEW_OFFICER, ("read",)),
+		(C.ROLE_ADMIN, ("read", "write")),
+	)
+	updated = []
+	for role, ptypes in role_perms:
+		add_permission("Notification", role, permlevel=0, ptype="read")
+		for ptype in ptypes:
+			update_permission_property("Notification", role, 0, ptype, 1)
+		updated.append(role)
+	return updated
 
 
 def _translatable(source, args, context_key):
