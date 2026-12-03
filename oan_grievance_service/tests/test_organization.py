@@ -283,7 +283,7 @@ class TestRegistration(OrganizationTestCase):
 			self.assertTrue(meta.get_field(field).unique, field)
 
 	def test_only_submitters_register(self):
-		for user in (self.officer, self.reviewer):
+		for user in (self.officer, self.reviewer, self.admin):
 			frappe.set_user(user)
 			result = register_organization(**_payload())
 			self.assertEqual(result["code"], "PERMISSION_DENIED", msg=user)
