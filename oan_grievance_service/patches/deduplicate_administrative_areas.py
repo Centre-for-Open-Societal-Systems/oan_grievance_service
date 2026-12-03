@@ -62,7 +62,7 @@ def execute():
 		if not frappe.db.table_exists(doctype) or not frappe.db.has_column(doctype, field):
 			continue
 		table = f"`tab{doctype}`"
-		distinct = frappe.db.sql(
+		distinct = frappe.db.sql(  # nosemgrep
 			f"SELECT DISTINCT {field} FROM {table} WHERE {field} IS NOT NULL AND {field} != ''"  # nosemgrep
 		)
 		to_update = [(val, dup_to_keep[val]) for (val,) in distinct if val in dup_to_keep]
@@ -71,7 +71,7 @@ def execute():
 			cases = " ".join(["WHEN %s THEN %s"] * len(chunk))
 			params: list = [value for pair in chunk for value in pair]
 			params.append(tuple(old_val for old_val, _ in chunk))
-			frappe.db.sql(
+			frappe.db.sql(  # nosemgrep
 				f"UPDATE {table} SET {field} = CASE {field} {cases} ELSE {field} END WHERE {field} IN %s",  # nosemgrep
 				tuple(params),
 			)

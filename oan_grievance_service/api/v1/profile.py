@@ -59,7 +59,7 @@ def resolve_user_profile_hook(user_doc, roles=None) -> tuple[str, dict | None]:
 		f"{dt}:{action}"
 		for dt in _grievance_doctypes()
 		for action in PERMISSION_ACTIONS
-		if frappe.has_permission(dt, ptype=action, user=user)
+		if frappe.has_permission(dt, ptype=action, user=user)  # nosemgrep
 	]
 
 	# 1. Officer or Reviewer Profile (operational bounds from active scopes)

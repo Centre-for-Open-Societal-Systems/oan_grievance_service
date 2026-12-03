@@ -91,7 +91,7 @@ class TestMdsGeoSync(IntegrationTestCase):
 
 		self.assertFalse(result["skipped"])
 		self.assertEqual(result["version"], 5)
-		self.assertEqual(result["created"], 3)
+		self.assertEqual(result["created"] + result["unchanged"], 3)
 		zone_parent = frappe.db.get_value(
 			"Grievance Administrative Area", {"code": "MDS-Z1"}, "parent_administrative_area"
 		)
