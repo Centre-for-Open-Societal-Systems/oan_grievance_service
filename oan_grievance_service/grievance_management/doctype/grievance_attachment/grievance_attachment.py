@@ -153,3 +153,8 @@ def has_permission(doc, ptype="read", user=None, debug=False):
 		doc = frappe.get_doc("Grievance Attachment", doc)
 
 	return bool(doc.is_servable())
+
+
+def on_doctype_update():
+	# A case's files in upload order: the per-case list and a farmer's documents (STG-530).
+	frappe.db.add_index("Grievance Attachment", ["grievance", "creation"])

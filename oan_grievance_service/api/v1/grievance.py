@@ -171,8 +171,8 @@ class ListGrievancesRequest(PageParams):
 	farmer_id: FarmerId | None = Field(
 		None,
 		title=N_("Farmer ID"),
-		description="Only this farmer's grievances. Anonymous grievances are left out unless the "
-		"caller is an administrator.",
+		description="Only this farmer's grievances. An anonymous grievance is included only for an "
+		"administrator and for the submitter whose own profile is on it.",
 	)
 	from_date: str | None = None
 	to_date: str | None = None
