@@ -515,8 +515,8 @@ class TestPermissions(OrganizationTestCase):
 		self.register()
 		for user in (self.officer, self.reviewer, self.admin):
 			frappe.set_user(user)
-			self.assertEqual(get_my_organization()["code"], "NOT_FOUND", msg=user)
-			self.assertEqual(update_my_organization(kebele="1")["code"], "NOT_FOUND", msg=user)
+			self.assertEqual(get_my_organization()["code"], "PERMISSION_DENIED", msg=user)
+			self.assertEqual(update_my_organization(kebele="1")["code"], "PERMISSION_DENIED", msg=user)
 
 	def test_organization_doctype_is_not_readable_by_other_submitters(self):
 		org = self.register()["data"]["name"]

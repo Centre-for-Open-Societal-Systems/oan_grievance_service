@@ -567,7 +567,7 @@ def has_organization_permission(doc, ptype="read", user=None):
 	"""Per-document check. Mirrors the list condition; a new organization has no representative yet."""
 	user = user or frappe.session.user
 	if ptype == "create" or not _is_representative(user):
-		return None
+		return True
 	return doc.get("representative_user") == user
 
 

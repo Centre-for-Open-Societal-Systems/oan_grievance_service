@@ -217,8 +217,9 @@ def register_organization(**kwargs):
 
 
 @route("/me", methods=("GET",), summary="Get my organization", tier="citizen-intake")
+# Only a submitter can register and manage their own organization; gating on create keeps staff and review officers out.
 @handle_api_errors
-@require_permission("Grievance Organization", "read")
+@require_permission("Grievance Organization", "create")
 @api_doc(
 	summary="Get my organization",
 	description="The organization the caller is the authorized representative of, with its "
@@ -232,9 +233,9 @@ def get_my_organization(**kwargs):
 
 
 @route("/me", methods=("PATCH",), summary="Update my organization", tier="citizen-intake")
-# A representative edits through the service, which saves past DocPerm, so the gate is read access.
+# Only a submitter can edit their own organization (saved past DocPerm by the service); gating on create keeps staff and review officers out.
 @handle_api_errors
-@require_permission("Grievance Organization", "read")
+@require_permission("Grievance Organization", "create")
 @validate_request(UpdateOrganization, exclude_unset=True)
 @api_doc(
 	summary="Update my organization",
