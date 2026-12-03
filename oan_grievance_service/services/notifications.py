@@ -966,8 +966,6 @@ def _send_email_row(row, grievance):
 	).get("name")
 
 	# The Communication shows on the case, so it keeps the masked text; only the mail carries the PIN.
-	# This already runs in the `notifications` background worker, so send immediately instead of
-	# waiting for the scheduler to flush Email Queue.
 	frappe.sendmail(
 		recipients=[address],
 		subject=row.subject or f"Grievance {_shown_ticket(grievance)}",
@@ -975,7 +973,7 @@ def _send_email_row(row, grievance):
 		reference_doctype="Grievance",
 		reference_name=grievance.name,
 		communication=communication,
-		delayed=False,
+		delayed=True,
 	)
 	return {"communication": communication}
 

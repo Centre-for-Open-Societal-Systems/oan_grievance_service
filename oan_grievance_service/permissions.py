@@ -549,6 +549,24 @@ def has_response_template_permission(doc, ptype="read", user=None):
 	return any(fits(scope) for scope in scopes)
 
 
+def notification_query_conditions(user=None):
+	"""Grievance roles reach only Grievance notifications; core's Notification belongs to every app."""
+	user = user or frappe.session.user
+	if user == "Administrator" or "System Manager" in frappe.get_roles(user):
+		return ""
+	return "`tabNotification`.document_type = 'Grievance'"
+
+
+def has_notification_permission(doc, ptype="read", user=None):
+	"""Per-document check. Mirrors the list condition for a single notification."""
+	user = user or frappe.session.user
+	return (
+		user == "Administrator"
+		or "System Manager" in frappe.get_roles(user)
+		or doc.document_type == "Grievance"
+	)
+
+
 def outranks(approver, assignee, if_unplaced=True):
 	"""True when the approver sits strictly higher in the escalation chain.
 

@@ -1303,18 +1303,14 @@ def seed_notification_permissions():
 	"""Grant Notification read/write permissions for grievance roles via Custom DocPerm."""
 	from frappe.permissions import add_permission, update_permission_property
 
-	role_perms = (
+	for role, ptypes in (
 		(C.ROLE_OFFICER, ("read",)),
 		(C.ROLE_REVIEW_OFFICER, ("read",)),
 		(C.ROLE_ADMIN, ("read", "write")),
-	)
-	updated = []
-	for role, ptypes in role_perms:
-		add_permission("Notification", role, permlevel=0, ptype="read")
+	):
+		add_permission("Notification", role, permlevel=0)
 		for ptype in ptypes:
 			update_permission_property("Notification", role, 0, ptype, 1)
-		updated.append(role)
-	return updated
 
 
 def _translatable(source, args, context_key):

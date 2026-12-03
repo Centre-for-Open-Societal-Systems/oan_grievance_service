@@ -8,6 +8,7 @@ signs in with their national ID the profile that registration would have created
 """
 
 import secrets
+from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
@@ -16,7 +17,11 @@ from oan_grievance_service.api.v1.profile import (
 	on_delegated_login_hook,
 	resolve_user_profile_hook,
 )
-from oan_grievance_service.permissions import ROLE_OFFICER
+from oan_grievance_service.permissions import (
+	ROLE_OFFICER,
+	has_notification_permission,
+	notification_query_conditions,
+)
 from oan_grievance_service.services import constants as C
 
 LOGIN_OPTION = "beneficiary"
@@ -251,3 +256,18 @@ class TestDelegatedLoginProfile(FrappeTestCase):
 		)
 		self.assertTrue(g.administrative_area)
 		self.assertNotEqual(g.administrative_area, profile.administrative_area)
+
+
+class TestResolvedPermissions(FrappeTestCase):
+	def test_notification_condition_scopes_grievance_roles_only(self):
+		with patch("frappe.get_roles", return_value=[C.ROLE_OFFICER]):
+			self.assertIn("document_type = 'Grievance'", notification_query_conditions("officer@example.com"))
+		with patch("frappe.get_roles", return_value=["System Manager"]):
+			self.assertEqual(notification_query_conditions("admin@example.com"), "")
+
+	def test_notification_document_check_denies_other_apps(self):
+		with patch("frappe.get_roles", return_value=[C.ROLE_ADMIN]):
+			other = frappe._dict(document_type="User")
+			ours = frappe._dict(document_type="Grievance")
+			self.assertFalse(has_notification_permission(other, user="admin@example.com"))
+			self.assertTrue(has_notification_permission(ours, user="admin@example.com"))

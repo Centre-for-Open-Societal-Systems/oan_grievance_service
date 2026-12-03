@@ -15,16 +15,6 @@ from frappe.utils.nestedset import rebuild_tree
 DOCTYPE = "Grievance Administrative Area"
 CHUNK_SIZE = 500
 
-_LINK_COLUMNS = (
-	("Grievance", "administrative_area"),
-	("Grievance Submitter Profile", "administrative_area"),
-	("Grievance RBAC Assignment Officer", "administrative_area"),
-	("Grievance SLA Rule", "administrative_area"),
-	("Grievance Service Provider", "administrative_area"),
-	(DOCTYPE, "parent_administrative_area"),
-	(DOCTYPE, "old_parent"),
-)
-
 
 def execute():
 	if not frappe.db.table_exists(DOCTYPE):
@@ -63,37 +53,34 @@ def execute():
 	if not dup_to_keep:
 		return
 
-	for doctype, field in _LINK_COLUMNS:
-		_repoint_column(doctype, field, dup_to_keep)
+	# Each column and delete chunk commits, so an interrupted run resumes on the next migrate.
+	link_fields = frappe.get_all(
+		"DocField", filters={"fieldtype": "Link", "options": DOCTYPE}, fields=["parent", "fieldname"]
+	)
+	for link in link_fields:
+		doctype, field = link.parent, link.fieldname
+		if not frappe.db.table_exists(doctype) or not frappe.db.has_column(doctype, field):
+			continue
+		table = f"`tab{doctype}`"
+		distinct = frappe.db.sql(
+			f"SELECT DISTINCT {field} FROM {table} WHERE {field} IS NOT NULL AND {field} != ''"  # nosemgrep
+		)
+		to_update = [(val, dup_to_keep[val]) for (val,) in distinct if val in dup_to_keep]
+		for start in range(0, len(to_update), CHUNK_SIZE):
+			chunk = to_update[start : start + CHUNK_SIZE]
+			cases = " ".join(["WHEN %s THEN %s"] * len(chunk))
+			params: list = [value for pair in chunk for value in pair]
+			params.append(tuple(old_val for old_val, _ in chunk))
+			frappe.db.sql(
+				f"UPDATE {table} SET {field} = CASE {field} {cases} ELSE {field} END WHERE {field} IN %s",  # nosemgrep
+				tuple(params),
+			)
+			frappe.db.commit()
 
 	dup_names = list(dup_to_keep.keys())
 	for start in range(0, len(dup_names), CHUNK_SIZE):
 		chunk = tuple(dup_names[start : start + CHUNK_SIZE])
 		frappe.db.sql("DELETE FROM `tabGrievance Administrative Area` WHERE name IN %s", (chunk,))
+		frappe.db.commit()
 
 	rebuild_tree(DOCTYPE)
-
-
-def _repoint_column(doctype: str, field: str, dup_to_keep: dict[str, str]) -> None:
-	if not frappe.db.table_exists(doctype) or not frappe.db.has_column(doctype, field):
-		return
-	table = f"`tab{doctype}`"
-	distinct = frappe.db.sql(
-		f"SELECT DISTINCT {field} FROM {table} WHERE {field} IS NOT NULL AND {field} != ''"  # nosemgrep
-	)
-	to_update = [(val, dup_to_keep[val]) for (val,) in distinct if val in dup_to_keep]
-	if not to_update:
-		return
-
-	for start in range(0, len(to_update), CHUNK_SIZE):
-		chunk = to_update[start : start + CHUNK_SIZE]
-		cases = " ".join(["WHEN %s THEN %s"] * len(chunk))
-		params: list[str] = []
-		for old_val, new_val in chunk:
-			params.extend([old_val, new_val])
-		old_vals = tuple(old_val for old_val, _ in chunk)
-		params.append(old_vals)
-		frappe.db.sql(
-			f"UPDATE {table} SET {field} = CASE {field} {cases} ELSE {field} END WHERE {field} IN %s",  # nosemgrep
-			tuple(params),
-		)

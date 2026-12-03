@@ -146,3 +146,14 @@ class TestMdsGeoSync(IntegrationTestCase):
 			frappe.db.get_value("Grievance Administrative Area", stale.name, "is_active"),
 			0,
 		)
+
+	def test_fetch_aborts_when_page_carries_no_total(self):
+		with patch.object(mds_geo_sync, "_get_json", return_value={"units": _UNITS_V5["units"]}):
+			with self.assertRaises(frappe.ValidationError):
+				mds_geo_sync._fetch_all_units("https://mds.example.org")
+
+	def test_fetch_aborts_when_units_fall_short_of_total(self):
+		pages = [{"total": 5, "units": _UNITS_V5["units"]}, {"total": 5, "units": []}]
+		with patch.object(mds_geo_sync, "_get_json", side_effect=pages):
+			with self.assertRaises(frappe.ValidationError):
+				mds_geo_sync._fetch_all_units("https://mds.example.org")

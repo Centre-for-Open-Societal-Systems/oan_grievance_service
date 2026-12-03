@@ -127,7 +127,7 @@ def _apply_units(units: list[dict], leaf_levels: set[str]) -> dict:
 	}
 	world_name = frappe.db.get_value(DOCTYPE, {"area_name": "World", "depth": 0}, "name")
 
-	created, updated, unchanged, deactivated = 0, 0, 0, 0
+	created, updated, unchanged = 0, 0, 0
 	tree_dirty = False
 	seen_codes: set[str] = set()
 
@@ -196,12 +196,17 @@ def _apply_units(units: list[dict], leaf_levels: set[str]) -> dict:
 				tree_dirty = True
 				created += 1
 
-	for code, row in existing.items():
-		if code in seen_codes or row.name == world_name or code == ticket_number.UNLOCATED_AREA_CODE:
-			continue
-		if cint(row.is_active):
-			frappe.db.set_value(DOCTYPE, row.name, "is_active", 0, update_modified=False)
-			deactivated += 1
+	stale = [
+		row.name
+		for code, row in existing.items()
+		if code not in seen_codes
+		and row.name != world_name
+		and code != ticket_number.UNLOCATED_AREA_CODE
+		and cint(row.is_active)
+	]
+	if stale:
+		frappe.db.set_value(DOCTYPE, {"name": ["in", stale]}, "is_active", 0, update_modified=False)
+	deactivated = len(stale)
 
 	if tree_dirty:
 		rebuild_tree(DOCTYPE)
@@ -225,9 +230,19 @@ def _fetch_all_units(base_url: str, version: int | None = None) -> list[dict]:
 		payload = _get_json(f"{base_url}/public/geography/units", params=params)
 		batch = payload.get("units") or []
 		units.extend(batch)
-		total = cint(payload.get("total") or 0)
-		if not batch or len(units) >= total:
+		if "total" not in payload:
+			frappe.throw(
+				_("MDS geography page {0} carries no total; aborting sync.").format(page),
+				frappe.ValidationError,
+			)
+		total = cint(payload["total"])
+		if len(units) >= total:
 			break
+		if not batch:
+			frappe.throw(
+				_("MDS returned {0} of {1} geography units; aborting sync.").format(len(units), total),
+				frappe.ValidationError,
+			)
 		page += 1
 	return units
 

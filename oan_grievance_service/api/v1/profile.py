@@ -2,8 +2,8 @@
 
 import frappe
 from frappe import _
+from frappe.utils.caching import site_cache
 from oan_auth_service.api import operational_log as oplog
-from oan_auth_service.api.utils import handle_api_errors, success_response
 from pydantic import BaseModel, Field
 
 from oan_grievance_service.api.v1.organization import OrganizationRecord, organization_record
@@ -32,38 +32,18 @@ GRIEVANCE_MODULES = (
 	"Grievance Masters",
 	"Grievance SLA",
 	"Grievance Notification",
+	"Grievance Requests",
 )
 PERMISSION_ACTIONS = ("read", "create", "write", "delete", "export")
 
 
-def _resolve_user_permissions(user: str) -> list[str]:
-	"""Return sorted ``"<DocType>:<action>"`` strings the user holds via Frappe DocPerms."""
-	if not user or user == "Guest":
-		return []
-	doctypes = set(
-		frappe.get_all(
-			"DocType",
-			filters={"module": ["in", GRIEVANCE_MODULES], "istable": 0},
-			pluck="name",
-		)
+@site_cache
+def _grievance_doctypes() -> list[str]:
+	"""Grievance DocTypes, plus core `Notification`, which `notification_template.py` checks."""
+	names = frappe.get_all(
+		"DocType", filters={"module": ["in", GRIEVANCE_MODULES], "istable": 0}, pluck="name"
 	)
-	# notification_template.py checks DocPerm on core Notification.
-	doctypes.add("Notification")
-	perms: list[str] = []
-	for dt in sorted(doctypes):
-		for action in PERMISSION_ACTIONS:
-			if frappe.has_permission(dt, ptype=action, user=user):
-				perms.append(f"{dt}:{action}")
-	return perms
-
-
-@frappe.whitelist(methods=["GET"])
-@handle_api_errors
-def get_my_permissions():
-	"""Return the signed-in user's effective Grievance DocType permissions."""
-	if not frappe.session.user or frappe.session.user == "Guest":
-		raise frappe.AuthenticationError(_("Authentication required"))
-	return success_response(data={"permissions": _resolve_user_permissions(frappe.session.user)})
+	return sorted({*names, "Notification"})
 
 
 def resolve_user_profile_hook(user_doc, roles=None) -> tuple[str, dict | None]:
@@ -74,7 +54,13 @@ def resolve_user_profile_hook(user_doc, roles=None) -> tuple[str, dict | None]:
 	"""
 	user = user_doc.name
 	user_roles = set(roles or frappe.get_roles(user))
-	perms = _resolve_user_permissions(user)
+	# Sorted "<DocType>:<action>" strings the user holds via Frappe DocPerms.
+	perms = [
+		f"{dt}:{action}"
+		for dt in _grievance_doctypes()
+		for action in PERMISSION_ACTIONS
+		if frappe.has_permission(dt, ptype=action, user=user)
+	]
 
 	# 1. Officer or Reviewer Profile (operational bounds from active scopes)
 	if user_roles & {ROLE_OFFICER, ROLE_REVIEW_OFFICER}:
