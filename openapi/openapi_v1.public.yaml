@@ -568,6 +568,17 @@ paths:
           type: string
           default: null
           nullable: true
+      - name: farmer_id
+        in: query
+        required: false
+        schema:
+          maxLength: 140
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]*$
+          type: string
+          default: null
+          nullable: true
+        description: Only this farmer's grievances. An anonymous grievance is included only for an administrator
+          and for the submitter whose own profile is on it.
       - name: from_date
         in: query
         required: false
@@ -2109,6 +2120,131 @@ paths:
         schema:
           type: string
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
+      security:
+      - BearerAuth: []
+  /v1/farmers/{farmer_id}/documents:
+    get:
+      tags:
+      - Attachments
+      summary: List a farmer's documents across all their grievances
+      description: 'Every attachment on the grievances filed with this `farmer_id`, newest first.
+
+
+        Only grievances the caller may read count, by the same rules as the grievance list: a
+
+        submitter sees their own cases, a development agent the cases they filed for someone, an
+
+        officer the cases on their desks, an administrator all of them. An anonymous grievance
+
+        counts only for an administrator and for the submitter whose own profile is on it, since
+
+        listing its files under a farmer would name the submitter. As on a single case, files not
+
+        yet scanned clean are listed with their verdict but carry no `view_url`, and `/view`
+
+        refuses them. The answer is personal data scoped to the caller: never cached.'
+      operationId: get_api_v1_farmers_farmer_id_documents
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FarmerDocumentListResponse'
+        '400':
+          description: Validation or Bad Input Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '401':
+          description: Unauthorized / Authentication Required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden / Insufficient Role Scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Resource Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+      parameters:
+      - name: farmer_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: 'Farmer ID the grievances were filed with (letters, digits and . _ : - only)'
+      - name: page
+        in: query
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        description: Page number, 1-indexed
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+        description: Items per page
+      - name: document_type
+        in: query
+        required: false
+        schema:
+          maxLength: 140
+          type: string
+          default: null
+          nullable: true
+        description: Only documents of this type
+      - name: scan_status
+        in: query
+        required: false
+        schema:
+          enum:
+          - Pending
+          - Clean
+          - Infected
+          - Failed
+          type: string
+          default: null
+          nullable: true
+        description: Only documents with this scan verdict
+      - name: from_date
+        in: query
+        required: false
+        schema:
+          format: date
+          type: string
+          default: null
+          nullable: true
+        description: Uploaded on or after this date (YYYY-MM-DD, the site's time zone)
+      - name: to_date
+        in: query
+        required: false
+        schema:
+          format: date
+          type: string
+          default: null
+          nullable: true
+        description: Uploaded on or before this date (YYYY-MM-DD, the site's time zone)
       security:
       - BearerAuth: []
   /v1/attachments/{attachment_id}/view:
@@ -9415,6 +9551,10 @@ components:
         submitter_name:
           type: string
           example: Abebe Bikila
+        farmer_id:
+          type: string
+          nullable: true
+          description: Farmer ID given at filing; null when absent or the submitter's identity is hidden
         contact_mobile:
           type: string
           example: '+251911887766'
@@ -9748,6 +9888,10 @@ components:
         submitter_type:
           type: string
           nullable: true
+        farmer_id:
+          type: string
+          nullable: true
+          description: Farmer ID given at filing; null when absent or the submitter's identity is hidden
         is_anonymous:
           type: boolean
         assisted_by_officer:
@@ -10172,6 +10316,83 @@ components:
       - mime_type
       - size_bytes
       description: Metadata for an uploaded evidence attachment
+    FarmerDocumentItem:
+      type: object
+      properties:
+        attachment:
+          type: string
+          description: Unique identifier of the attachment record
+        ticket_number:
+          type: string
+          example: 3-001-002A-0
+          description: Grievance the file is attached to
+        file_name:
+          type: string
+          description: Original filename
+        mime_type:
+          type: string
+          nullable: true
+          description: MIME type of the file
+        size_bytes:
+          type: integer
+          nullable: true
+          description: File size in bytes
+        document_type:
+          type: string
+          nullable: true
+          description: Classification of document
+        timeline_entry:
+          type: string
+          nullable: true
+          description: Timeline entry the file is attached to
+        scan_status:
+          type: string
+          enum:
+          - Pending
+          - Clean
+          - Infected
+          - Failed
+          description: Antivirus scan verdict
+        scanned_at:
+          type: string
+          format: date-time
+          nullable: true
+        uploaded_by_user:
+          type: string
+          nullable: true
+          description: Staff user who uploaded the file
+        uploaded_by_submitter:
+          type: string
+          nullable: true
+          description: Submitter profile that uploaded the file
+        uploaded_on:
+          type: string
+          format: date-time
+        view_url:
+          type: string
+          nullable: true
+          description: /api/v1/attachments/{attachment_id}/view; null until the file is scanned clean
+      required:
+      - attachment
+      - ticket_number
+      - file_name
+      - scan_status
+      - uploaded_on
+      description: One document on one of a farmer's grievances
+    FarmerDocumentListData:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FarmerDocumentItem'
+          description: Newest first
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+      required:
+      - items
+      - pagination
+      description: A farmer's documents across the grievances the caller may read
     AttachmentDownloadData:
       type: object
       properties:
@@ -10474,6 +10695,10 @@ components:
         anonymity_status:
           type: string
           nullable: true
+        guest_access_issued:
+          type: boolean
+          description: 'Reassignments only: whether this change moved the case to a sensitive type and
+            so sent the submitter a link and PIN to view it'
       required:
       - ticket_number
       - status
@@ -11917,6 +12142,14 @@ components:
         fayda_id:
           type: string
           default: null
+          nullable: true
+        farmer_id:
+          maxLength: 140
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]*$
+          type: string
+          default: null
+          description: 'Optional farmer identifier, stored on the grievance as given. Letters, digits
+            and . _ : - only, at most 140 characters.'
           nullable: true
         country_code:
           type: string
@@ -14048,6 +14281,31 @@ components:
       - status
       - data
       description: Attachment list response
+    FarmerDocumentListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+          enum:
+          - success
+        message:
+          type: string
+          nullable: true
+          description: Optional response message
+        data:
+          $ref: '#/components/schemas/FarmerDocumentListData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+        request_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Tracing correlation ID
+      required:
+      - status
+      - data
+      description: Paginated list of a farmer's documents
     AttachmentDownloadResponse:
       type: object
       properties:

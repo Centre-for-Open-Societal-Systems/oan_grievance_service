@@ -764,6 +764,7 @@ spec:
       paths:
       - /v1/attachments/:attachment_id/download
       - /v1/attachments/:attachment_id/view
+      - /v1/farmers/:farmer_id/documents
       - /v1/grievances/:ticket_number/attachments
       - /v1/grievances/:ticket_number/export
       - /v1/grievances/:ticket_number/timeline
@@ -1528,6 +1529,8 @@ spec:
       - /v1/change-requests/*
       - /v1/charts
       - /v1/charts/*
+      - /v1/farmers
+      - /v1/farmers/*
       - /v1/grievance-types
       - /v1/grievance-types/*
       - /v1/grievances

@@ -59,6 +59,7 @@ from oan_grievance_service.api.v1._schemas import (
 	ActionTaken,
 	Body,
 	DecisionRequest,
+	FarmerId,
 	NonBlank,
 	PersonName,
 	ResolutionSummary,
@@ -111,6 +112,12 @@ class SubmitGrievanceRequest(GrievanceSubmissionPayload):
 	submitter_name: PersonName | None = None
 	submitter: str | None = None
 	fayda_id: str | None = Field(None, title=N_("Fayda ID"))
+	farmer_id: FarmerId | None = Field(
+		None,
+		title=N_("Farmer ID"),
+		description="Optional farmer identifier, stored on the grievance as given. Letters, digits "
+		"and . _ : - only, at most 140 characters.",
+	)
 	contact_mobile: str | None = None
 	country_code: str | None = None
 	phone_number: str | None = None
@@ -131,6 +138,8 @@ class SubmitGrievanceRequest(GrievanceSubmissionPayload):
 		0,
 		description="Send 1 after being told a similar grievance exists, to file this one anyway",
 	)
+
+	_blank_farmer_id = field_validator("farmer_id", mode="before")(blank_to_none)
 
 
 class ListGrievancesRequest(PageParams):
@@ -159,11 +168,19 @@ class ListGrievancesRequest(PageParams):
 	is_escalated: bool | str | int | None = None
 	is_anonymous: bool | str | int | None = None
 	submitter: str | None = None
+	farmer_id: FarmerId | None = Field(
+		None,
+		title=N_("Farmer ID"),
+		description="Only this farmer's grievances. An anonymous grievance is included only for an "
+		"administrator and for the submitter whose own profile is on it.",
+	)
 	from_date: str | None = None
 	to_date: str | None = None
 	search: str | None = None
 	sort_by: str = "creation"
 	sort_order: str = "desc"
+
+	_blank_farmer_id = field_validator("farmer_id", mode="before")(blank_to_none)
 
 
 class GrievanceActionRequest(Body):
@@ -524,6 +541,7 @@ def list_grievances(
 	is_escalated: bool | str | int | None = None,
 	is_anonymous: bool | str | int | None = None,
 	submitter: str | None = None,
+	farmer_id: str | None = None,
 	from_date: str | None = None,
 	to_date: str | None = None,
 	search: str | None = None,
@@ -591,6 +609,9 @@ def list_grievances(
 				filters.append(["submitter", "=", profile_name])
 		else:
 			filters.append(["submitter", "=", submitter])
+
+	if farmer_id:
+		filters.extend(permissions.farmer_filters(farmer_id))
 
 	if is_anonymous is not None:
 		val = 1 if str(is_anonymous).lower() in ("1", "true", "yes") else 0
@@ -720,6 +741,7 @@ def list_grievances(
 		"submission_channel",
 		"submitter",
 		"submitter_name",
+		"farmer_id",
 		"contact_mobile",
 		"contact_email",
 		"is_anonymous",
@@ -825,6 +847,8 @@ def list_grievances(
 		item["can_request_more_info"] = contact["can_request_more_info"]
 		if not show_id:
 			item["submitter_name"] = _("Anonymous Submitter")
+			# The farmer ID names the submitter as surely as their name does.
+			item["farmer_id"] = None
 
 		item["is_anonymous"] = bool(item.get("is_anonymous"))
 		item["status"] = case_status(item)
@@ -1142,6 +1166,7 @@ def submit(**kwargs):
 	doc.submitter_name = kwargs.get("submitter_name")
 	doc.contact_mobile = contact_mobile
 	doc.contact_email = kwargs.get("contact_email")
+	doc.farmer_id = kwargs.get("farmer_id")
 
 	profile_fields = ("submitter_type", "submitter_name", "contact_mobile", "contact_email")
 	ident = _resolve_submitter_identity({"submitter": kwargs.get("submitter")})
@@ -1150,8 +1175,14 @@ def submit(**kwargs):
 		ident = _resolve_submitter_identity({"submitter": linked})
 	if ident.get("submitter"):
 		doc.submitter = ident["submitter"]
-		for fieldname in profile_fields:
-			doc.set(fieldname, ident.get(fieldname) or doc.get(fieldname))
+		if ident.get("assisted_by_officer"):
+			# Assisted filers may override name/contacts for this case without mutating the profile.
+			doc.submitter_type = ident.get("submitter_type") or doc.submitter_type
+			for fieldname in ("submitter_name", "contact_mobile", "contact_email"):
+				doc.set(fieldname, doc.get(fieldname) or ident.get(fieldname))
+		else:
+			for fieldname in profile_fields:
+				doc.set(fieldname, ident.get(fieldname) or doc.get(fieldname))
 		# Fall back to the submitter profile's location when the request omits it.
 		for fieldname in ("administrative_area", "administrative_unit"):
 			if not doc.get(fieldname) and ident.get(fieldname):
@@ -1164,6 +1195,22 @@ def submit(**kwargs):
 		doc.contact_email = None
 	elif doc.contact_mobile:
 		doc.contact_mobile = identity.validate_mobile(doc.contact_mobile)
+
+	# Record per-channel whether an assisted filer overrode the profile's contact so
+	# notifications can distinguish an intentional override from a stale snapshot.
+	if ident.get("submitter") and ident.get("assisted_by_officer"):
+		doc.mobile_overridden = (
+			1
+			if doc.contact_mobile
+			and str(doc.contact_mobile).strip() != str(ident.get("contact_mobile") or "").strip()
+			else 0
+		)
+		doc.email_overridden = (
+			1
+			if doc.contact_email
+			and str(doc.contact_email).strip() != str(ident.get("contact_email") or "").strip()
+			else 0
+		)
 
 	validate_submission_payload(doc.as_dict())
 	repeats = _similar_recent_grievances(doc, confirmed=_parse_flag(kwargs.get("confirm_new")))
@@ -1654,6 +1701,7 @@ def timeline(
 				"contact_mobile": contact["contact_mobile"],
 				"contact_email": contact["contact_email"],
 				"submitter_type": doc.submitter_type,
+				"farmer_id": doc.farmer_id if show_identity else None,
 				"is_anonymous": bool(doc.is_anonymous),
 				"assisted_by_officer": doc.assisted_by_officer,
 			},
@@ -1841,21 +1889,30 @@ def _parse_flag(value):
 
 def _change_response(doc, req, applied_message, pending_message, **extra):
 	"""The answer every change-request-backed endpoint gives: the case as it now
-	stands, and the request that holds the change."""
+	stands, and the request that holds the change.
+
+	A reassignment's answer also says whether it sent the submitter a link and PIN, which it
+	does when it moves a case to a sensitive type (STG-528), so the officer can be told.
+	"""
 	from oan_grievance_service.api.v1.change_request import serialize
+	from oan_grievance_service.services import guest_access, reassignment
 
 	doc.reload()
 	current_state = _current_state(doc)
 	timeline_entry = req.flags.timeline_entry
+	data = {
+		"ticket_number": tn.display(doc.ticket_number),
+		"status": case_status(doc),
+		"change_request": serialize(req),
+		"current_state": current_state,
+		"timeline_event": _format_timeline_event(timeline_entry, doc) if timeline_entry else None,
+		**{k: doc.get(k) for k in extra.get("fields", ())},
+	}
+	# A type-only move (same category, same officer) is a reassignment too, for this purpose.
+	if reassignment.is_reassignment(req) or any(r.fieldname == "grievance_type" for r in req.changes or []):
+		data["guest_access_issued"] = guest_access.issued_by(req.name)
 	return success_response(
-		data={
-			"ticket_number": tn.display(doc.ticket_number),
-			"status": case_status(doc),
-			"change_request": serialize(req),
-			"current_state": current_state,
-			"timeline_event": _format_timeline_event(timeline_entry, doc) if timeline_entry else None,
-			**{k: doc.get(k) for k in extra.get("fields", ())},
-		},
+		data=data,
 		message=applied_message if req.status == "Approved" else pending_message,
 	)
 

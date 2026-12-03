@@ -16,6 +16,8 @@ ACTION_VIEW_LIST = "view_list"
 ACTION_EXPORT = "export"
 ACTION_VIEW_ATTACHMENT = "view_attachment"
 ACTION_VIEW_SUBMITTER_IDENTITY = "view_submitter_identity"
+# One farmer's documents across their grievances (STG-530); the scope names the farmer.
+ACTION_VIEW_FARMER_DOCUMENTS = "view_farmer_documents"
 # The one write in a trail otherwise made of reads. Evidence leaving a case is
 # exactly what an auditor asking "what was this decided on" needs to see, and
 # recording it as a view -- which is what it was doing -- hides it among them.

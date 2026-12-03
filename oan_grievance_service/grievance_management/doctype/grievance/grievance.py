@@ -7,7 +7,14 @@ from frappe.model.document import Document
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic import ValidationError as PydanticValidationError
 
-from oan_grievance_service.services import classification, hooks_handlers, identity, ticket_number
+from oan_grievance_service.services import (
+	classification,
+	farmer_id,
+	hooks_handlers,
+	identity,
+	storage,
+	ticket_number,
+)
 from oan_grievance_service.services import constants as C
 
 MIN_DESCRIPTION_LENGTH = 20
@@ -197,6 +204,8 @@ class Grievance(Document):
 
 	def validate(self):
 		self.keep_status_in_step_with_the_workflow()
+		# Checked here as well as in the API schema, so no writer can store a malformed ID.
+		self.farmer_id = farmer_id.validated(self.farmer_id)
 		if self.is_new():
 			self.validate_filing()
 			self.set_administrative_area_metadata()
@@ -495,11 +504,10 @@ class Grievance(Document):
 		do not: a File's bytes leave the disk at once and a rollback cannot bring them back, so
 		the Files are collected and removed in after_delete, once the delete can no longer be refused.
 		"""
-		self.flags.files_to_remove = []
+		self.flags.objects_to_remove = []
 		for name in frappe.get_all("Grievance Attachment", filters={"grievance": self.name}, pluck="name"):
 			attachment = frappe.get_doc("Grievance Attachment", name)
-			if attachment.file:
-				self.flags.files_to_remove.append(attachment.file)
+			self.flags.objects_to_remove.append((attachment.file, attachment.file_url))
 			attachment.flags.keep_file = True
 			attachment.delete(ignore_permissions=True, force=True)
 		for doctype in ("Grievance Feedback", "Grievance Change Request"):
@@ -513,9 +521,8 @@ class Grievance(Document):
 			frappe.delete_doc("Grievance Duplicate", name, force=True, ignore_permissions=True)
 
 	def after_delete(self):
-		for file in self.flags.files_to_remove or []:
-			if frappe.db.exists("File", file):
-				frappe.delete_doc("File", file, force=True, ignore_permissions=True)
+		for file, file_url in self.flags.objects_to_remove or []:
+			storage.delete_stored_object(file, file_url)
 
 	def on_update(self):
 		if self.flags.change_request:
@@ -534,6 +541,20 @@ class Grievance(Document):
 
 			# A rule of the SLA configuration may give the new type other SLA days.
 			sla.follow_type_change(self)
+		self.send_guest_link_if_now_sensitive()
+
+	def send_guest_link_if_now_sensitive(self):
+		"""Send the submitter the link and PIN when the case has just become sensitive (STG-528).
+
+		Only for a save of an existing case: a new one gets its link at filing. Eligibility (anonymous,
+		reachable, not closed) and "never twice" are `guest_access.issue_for`'s to decide.
+		"""
+		before = self.get_doc_before_save()
+		if not before or before.is_sensitive or not self.is_sensitive:
+			return
+		from oan_grievance_service.services import guest_access
+
+		guest_access.issue_on_reclassification(self)
 
 	def react_to_approved_change(self):
 		"""Fields that move with a requested change."""

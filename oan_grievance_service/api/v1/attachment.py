@@ -20,19 +20,26 @@ An upload is not stored and then checked. It is checked and then stored:
    officer's browser.
 """
 
+from datetime import date
+from typing import Literal
+
 import frappe
-from frappe import _
+from frappe import N_, _
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
+	PageParams,
 	handle_api_errors,
+	page_meta,
 	require_permission,
+	require_role,
 	success_response,
 	validate_request,
 )
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from werkzeug.wrappers import Response
 
 from oan_grievance_service import permissions
+from oan_grievance_service.api.v1._schemas import FarmerId, Text, blank_to_none, refuse
 
 
 class UploadedFile:
@@ -149,9 +156,21 @@ from oan_grievance_service.grievance_management.doctype.grievance_attachment.gri
 	SCAN_CLEAN,
 	SCAN_PENDING,
 )
-from oan_grievance_service.services import audit, scanning, sla
+from oan_grievance_service.services import audit, farmer_documents, scanning, sla, storage
+from oan_grievance_service.services import constants as C
 
 route = prefixed("/api/v1/attachments")
+farmer_route = prefixed("/api/v1/farmers")
+
+# Who may list a farmer's documents across grievances: submitters and development agents, the
+# staff who work cases, and the review officers who read them. Each sees only the grievances
+# they may already read.
+FARMER_DOCUMENT_ROLES = [
+	C.ROLE_SUBMITTER,
+	C.ROLE_ASSISTED_SUBMITTER,
+	*sorted(C.STAFF_ROLES),
+	C.ROLE_REVIEW_OFFICER,
+]
 
 # A grievance is evidence, not a file share. The prototype shows a small panel, and
 # an unbounded one is a denial-of-service surface on a public intake form.
@@ -247,14 +266,9 @@ def store_uploads(case, prepared, timeline_entry=None, document_type=None) -> li
 	results = []
 	attachment_names = []
 	for idx, item in enumerate(prepared):
-		stored = frappe.get_doc(
-			{
-				"doctype": "File",
-				"file_name": item["file_name"],
-				"content": item["content"],
-				"is_private": 1,
-			}
-		).insert(ignore_permissions=True)
+		stored = storage.store_attachment_bytes(
+			case.name, item["file_name"], item["content"], item["mime_type"]
+		)
 
 		doc_type = (
 			document_type[idx]
@@ -268,7 +282,7 @@ def store_uploads(case, prepared, timeline_entry=None, document_type=None) -> li
 				"grievance": case.name,
 				"timeline_entry": timeline_entry,
 				"document_type": doc_type,
-				"file": stored.name,
+				"file": stored.file,
 				"file_name": stored.file_name,
 				"file_url": stored.file_url,
 				"mime_type": item["mime_type"],
@@ -280,12 +294,7 @@ def store_uploads(case, prepared, timeline_entry=None, document_type=None) -> li
 			}
 		).insert(ignore_permissions=True)
 
-		frappe.db.set_value(
-			"File",
-			stored.name,
-			{"attached_to_doctype": "Grievance Attachment", "attached_to_name": attachment.name},
-			update_modified=False,
-		)
+		storage.link_stored_file(stored.file, attachment.name)
 
 		attachment_names.append(attachment.name)
 		results.append(
@@ -509,6 +518,85 @@ def get_attachments(ticket_number: str | None = None, grievance: str | None = No
 	return success_response(data=rows, message=_("Attachments fetched"))
 
 
+class FarmerDocumentsRequest(PageParams):
+	# An unknown or misspelt filter is refused, not ignored: ignoring it would answer with the
+	# unfiltered list.
+	model_config = ConfigDict(extra="forbid")
+
+	farmer_id: FarmerId = Field(..., title=N_("Farmer ID"), description="Farmer whose documents to list")
+	document_type: Text | None = Field(None, max_length=140, description="Only documents of this type")
+	scan_status: Literal["Pending", "Clean", "Infected", "Failed"] | None = Field(
+		None, description="Only documents with this scan verdict"
+	)
+	from_date: date | None = Field(
+		None, description="Uploaded on or after this date (YYYY-MM-DD, the site's time zone)"
+	)
+	to_date: date | None = Field(
+		None, description="Uploaded on or before this date (YYYY-MM-DD, the site's time zone)"
+	)
+
+	_blank = field_validator("document_type", "scan_status", "from_date", "to_date", mode="before")(
+		blank_to_none
+	)
+
+	@model_validator(mode="after")
+	def _dates_in_order(self):
+		if self.from_date and self.to_date and self.from_date > self.to_date:
+			refuse("to_date", "date_range_reversed", "To date must not be before from date.", self.to_date)
+		return self
+
+
+@farmer_route(
+	"/<farmer_id>/documents",
+	methods=("GET",),
+	summary="List a farmer's documents across all their grievances",
+	tier="citizen-intake",
+)
+@validate_request(FarmerDocumentsRequest)
+@handle_api_errors
+@require_role(FARMER_DOCUMENT_ROLES)
+def list_farmer_documents(
+	farmer_id: str,
+	page: int | str = 1,
+	page_size: int | str = 20,
+	document_type: str | None = None,
+	scan_status: str | None = None,
+	from_date: date | str | None = None,
+	to_date: date | str | None = None,
+	**kwargs,
+):
+	"""Every attachment on the grievances filed with this `farmer_id`, newest first.
+
+	Only grievances the caller may read count, by the same rules as the grievance list: a
+	submitter sees their own cases, a development agent the cases they filed for someone, an
+	officer the cases on their desks, an administrator all of them. An anonymous grievance
+	counts only for an administrator and for the submitter whose own profile is on it, since
+	listing its files under a farmer would name the submitter. As on a single case, files not
+	yet scanned clean are listed with their verdict but carry no `view_url`, and `/view`
+	refuses them. The answer is personal data scoped to the caller: never cached.
+	"""
+	page, page_size = int(page), int(page_size)
+	items, total = farmer_documents.list_documents(
+		farmer_id,
+		page=page,
+		page_size=page_size,
+		document_type=document_type,
+		scan_status=scan_status,
+		from_date=from_date,
+		to_date=to_date,
+	)
+
+	frappe.local.response_headers["Cache-Control"] = "private, no-store"
+	audit.record_access(audit.ACTION_VIEW_FARMER_DOCUMENTS, scope=f"farmer_id={farmer_id}")
+
+	meta = page_meta(total, page, page_size)
+	return success_response(
+		data={"items": items, "pagination": meta},
+		pagination=meta,
+		message=_("Farmer documents retrieved successfully"),
+	)
+
+
 @route(
 	"/<attachment_id>/view",
 	methods=("GET",),
@@ -533,7 +621,7 @@ def view(
 	`download=1` for a Save As.
 	"""
 	doc = _servable(attachment_id or attachment)
-	content = scanning.read_object(doc.file or doc.file_url)
+	content = storage.read_attachment_bytes(doc.file or doc.file_url)
 	if content is None:
 		frappe.throw(
 			_("{0} has no stored object.").format(frappe.bold(doc.file_name)),

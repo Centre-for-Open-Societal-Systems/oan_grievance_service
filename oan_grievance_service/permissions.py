@@ -103,6 +103,51 @@ def can_see_identity(grievance, user=None):
 	return bool(frappe.db.exists("Grievance Submitter Profile", {"name": submitter, "user": user}))
 
 
+_NOT_ANONYMOUS = "coalesce(`tabGrievance`.is_anonymous, 0) = 0"
+
+
+def farmer_anonymity_clause(user=None) -> str | None:
+	"""SQL for the anonymous cases a lookup by farmer ID may include for `user` (STG-530).
+
+	The farmer ID names the submitter, so a lookup by it must not tie an anonymous case to
+	them for anyone who may not see that submitter's identity: as `can_see_identity`, only
+	administrators and the submitter whose own profile is on the case. Whoever filed it on
+	their behalf does not count. None when every case may be included.
+	"""
+	user = user or frappe.session.user
+	if is_unrestricted(user):
+		return None
+	profiles = profiles_of(user)
+	if profiles:
+		return f"({_NOT_ANONYMOUS} or `tabGrievance`.submitter in ({_quote(profiles)}))"
+	return _NOT_ANONYMOUS
+
+
+def farmer_filters(farmer_id, user=None):
+	"""`frappe.get_list` filters for one farmer's cases, under `farmer_anonymity_clause`.
+
+	A filter list cannot hold that clause's OR, so the anonymous cases it leaves out are
+	named instead; there are only as many as one farmer has filed anonymously.
+	"""
+	user = user or frappe.session.user
+	filters = [["farmer_id", "=", farmer_id]]
+	if is_unrestricted(user):
+		return filters
+	own = set(profiles_of(user))
+	hidden = [
+		row.name
+		for row in frappe.get_all(
+			"Grievance",
+			filters={"farmer_id": farmer_id, "is_anonymous": 1},
+			fields=["name", "submitter"],
+		)
+		if row.submitter not in own
+	]
+	if hidden:
+		filters.append(["name", "not in", hidden])
+	return filters
+
+
 def is_kebele_level_officer(user=None) -> bool:
 	"""Whether every active desk seat of `user` is at Kebele level or below.
 

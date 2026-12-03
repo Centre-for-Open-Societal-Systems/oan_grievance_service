@@ -17,7 +17,7 @@ from pydantic import (
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
-from oan_grievance_service.services import response_body
+from oan_grievance_service.services import farmer_id, response_body
 
 # Surrounding whitespace is dropped before a length is checked. Add the limit with `Field`:
 # `Text | None = Field(None, max_length=500)`.
@@ -50,6 +50,10 @@ REJECTION_COMMENT_MAX = 1000
 ActionTaken = Annotated[Text, Field(max_length=ACTION_TAKEN_MAX)]
 ResolutionSummary = Annotated[Text, Field(max_length=RESOLUTION_SUMMARY_MAX)]
 PersonName = Annotated[Text, Field(max_length=140)]
+
+# A farmer identifier (STG-530). The rules live in services/farmer_id.py, which the Grievance
+# controller applies too; here they give a field-level 400.
+FarmerId = Annotated[Text, Field(max_length=farmer_id.MAX_LENGTH, pattern=farmer_id.PATTERN)]
 
 
 def refuse(field: str, kind: str, message: str, value, **ctx) -> NoReturn:

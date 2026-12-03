@@ -16,11 +16,14 @@
   "sec_submitter",
   "submitter_type",
   "submitter",
+  "farmer_id",
   "submitter_name",
   "col_submitter_contact",
   "contact_mobile",
   "contact_email",
   "assisted_by_officer",
+  "mobile_overridden",
+  "email_overridden",
   "consent_given",
   "consent_recorded_at",
   "sec_anonymity",
@@ -162,6 +165,14 @@
    "search_index": 1
   },
   {
+   "description": "Optional farmer identifier supplied by the filing client. Stored as given and not checked against the farmer registry. Lists the farmer's documents across grievances.",
+   "fieldname": "farmer_id",
+   "fieldtype": "Data",
+   "label": "Farmer ID",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
    "fieldname": "submitter_name",
    "fieldtype": "Data",
    "in_list_view": 1,
@@ -190,6 +201,22 @@
    "fieldtype": "Link",
    "label": "Assisted By (Development Agent)",
    "options": "User"
+  },
+  {
+   "default": "0",
+   "description": "Set when an assisted filer supplies a contact mobile that differs from the linked submitter profile.",
+   "fieldname": "mobile_overridden",
+   "fieldtype": "Check",
+   "label": "Mobile Overridden",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Set when an assisted filer supplies a contact email that differs from the linked submitter profile.",
+   "fieldname": "email_overridden",
+   "fieldtype": "Check",
+   "label": "Email Overridden",
+   "read_only": 1
   },
   {
    "description": "The submitter's agreement to the processing of their personal data. Required on every channel; for IVR and assisted submissions the officer records that it was read out and given.",
@@ -608,7 +635,7 @@
  "is_submittable": 0,
  "links": [],
  "max_attachments": 5,
- "modified": "2026-11-30 12:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Management",
  "name": "Grievance",
