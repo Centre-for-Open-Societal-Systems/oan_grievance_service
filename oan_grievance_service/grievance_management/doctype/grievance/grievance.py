@@ -9,6 +9,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from oan_grievance_service.services import (
 	classification,
+	farmer_id,
 	hooks_handlers,
 	identity,
 	storage,
@@ -203,6 +204,8 @@ class Grievance(Document):
 
 	def validate(self):
 		self.keep_status_in_step_with_the_workflow()
+		# Checked here as well as in the API schema, so no writer can store a malformed ID.
+		self.farmer_id = farmer_id.validated(self.farmer_id)
 		if self.is_new():
 			self.validate_filing()
 			self.set_administrative_area_metadata()
