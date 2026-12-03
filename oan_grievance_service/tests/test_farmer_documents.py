@@ -4,12 +4,16 @@
 """STG-530: an optional farmer ID on a grievance, and one farmer's documents across grievances.
 
 The farmer ID names the submitter, so it follows the identity rules: hidden wherever the name
-is, and never a way to tie an anonymous case to a farmer for anyone but an administrator.
+is, and an anonymous case is tied to a farmer only for an administrator and for the submitter
+whose own profile is on it.
 """
+
+import json
+import random
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, today
+from werkzeug.datastructures import Headers
 
 from oan_grievance_service.api.v1 import attachment
 from oan_grievance_service.api.v1.grievance import list_grievances
@@ -17,8 +21,11 @@ from oan_grievance_service.services import audit
 from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import ticket_number as tn
 from oan_grievance_service.tests.fixtures import (
+	a_department,
+	a_desk,
 	a_grievance,
 	a_leaf_area,
+	a_service_category,
 	a_submitter_type,
 	a_user_with_role,
 	discard_grievance,
@@ -26,15 +33,20 @@ from oan_grievance_service.tests.fixtures import (
 )
 from oan_grievance_service.tests.test_category_assignment import _keep_transaction
 
+# Fixed upload days, so the date filters never depend on the clock.
+JAN_10 = "2026-01-10 09:00:00"
+JAN_20 = "2026-01-20 09:00:00"
+FEB_01 = "2026-02-01 09:00:00"
+
 
 def _farmer_id():
 	return f"FR-{frappe.generate_hash(length=8)}"
 
 
-def _attach(grievance, file_name="evidence.pdf", scan_status="Clean", document_type=None):
-	"""An attachment row on `grievance`. No object is stored: these tests read rows only."""
+def _attach(grievance, file_name="evidence.pdf", scan_status="Clean", document_type=None, uploaded=JAN_10):
+	"""An attachment row on `grievance`, uploaded at `uploaded`. No object is stored."""
 	mime_type = "image/jpeg" if file_name.endswith(".jpg") else "application/pdf"
-	return (
+	name = (
 		frappe.get_doc(
 			{
 				"doctype": "Grievance Attachment",
@@ -51,10 +63,27 @@ def _attach(grievance, file_name="evidence.pdf", scan_status="Clean", document_t
 		.insert(ignore_permissions=True)
 		.name
 	)
+	frappe.db.set_value("Grievance Attachment", name, "creation", uploaded, update_modified=False)
+	return name
 
 
-def _anonymous(grievance):
-	frappe.db.set_value("Grievance", grievance, "is_anonymous", 1)
+def _profile_for(user):
+	"""A Grievance Submitter Profile owned by `user`."""
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Grievance Submitter Profile",
+				"submitter_type": a_submitter_type(),
+				"submitter_name": "Farmer Docs Submitter",
+				"contact_mobile": "+251911000530",
+				"dedupe_key": f"fayda:{random.randrange(10**15, 10**16)}",
+				"user": user,
+				"active": 1,
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
 
 
 class TestFarmerIdOnSubmit(FrappeTestCase):
@@ -102,6 +131,22 @@ class TestFarmerIdOnSubmit(FrappeTestCase):
 				self.assertFalse(frappe.db.exists("Grievance", {"client_submission_uuid": uuid}))
 
 
+class TestFarmerIdOnTheGrievance(FrappeTestCase):
+	"""The Grievance itself holds the rule, for writers that skip the API."""
+
+	def tearDown(self):
+		frappe.db.rollback()
+
+	def test_a_direct_insert_is_trimmed_and_a_blank_one_is_none(self):
+		self.assertEqual(a_grievance(farmer_id="  FR-1  ").farmer_id, "FR-1")
+		self.assertIsNone(a_grievance(farmer_id="   ").farmer_id)
+
+	def test_a_direct_insert_of_a_malformed_farmer_id_is_refused(self):
+		for bad in ("FR/001", "FR 001", "-FR001", "F" * 141):
+			with self.subTest(farmer_id=bad), self.assertRaises(frappe.ValidationError):
+				a_grievance(farmer_id=bad)
+
+
 class FarmerCasesTestCase(FrappeTestCase):
 	"""Two cases of one farmer, one of another farmer, and an anonymous case of the first."""
 
@@ -112,7 +157,7 @@ class FarmerCasesTestCase(FrappeTestCase):
 		self.case_b = a_grievance(farmer_id=self.farmer).name
 		self.case_other = a_grievance(farmer_id=_farmer_id()).name
 		self.case_anon = a_grievance(farmer_id=self.farmer).name
-		_anonymous(self.case_anon)
+		frappe.db.set_value("Grievance", self.case_anon, "is_anonymous", 1)
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -123,6 +168,21 @@ class FarmerCasesTestCase(FrappeTestCase):
 		for case in cases:
 			frappe.db.set_value("Grievance", case, "assigned_to", officer)
 		return officer
+
+	def a_submitter_of(self, *cases):
+		"""A submitter whose own profile is on `cases`."""
+		user = a_user_with_role(C.ROLE_SUBMITTER, "farmer-docs-submitter")
+		profile = _profile_for(user)
+		for case in cases:
+			frappe.db.set_value("Grievance", case, "submitter", profile)
+		return user
+
+	def an_agent_who_filed(self, *cases):
+		"""A development agent who filed `cases` on someone else's behalf."""
+		agent = a_user_with_role(C.ROLE_ASSISTED_SUBMITTER, "farmer-docs-agent")
+		for case in cases:
+			frappe.db.set_value("Grievance", case, "assisted_by_officer", agent)
+		return agent
 
 
 class TestFarmerIdOnTheList(FarmerCasesTestCase):
@@ -138,6 +198,10 @@ class TestFarmerIdOnTheList(FarmerCasesTestCase):
 		frappe.set_user(self.an_officer_holding(self.case_a, self.case_anon))
 		self.assertEqual(set(self.listed(farmer_id=self.farmer)), {self.case_a})
 
+	def test_a_submitter_finds_their_own_anonymous_case(self):
+		frappe.set_user(self.a_submitter_of(self.case_a, self.case_anon))
+		self.assertEqual(set(self.listed(farmer_id=self.farmer)), {self.case_a, self.case_anon})
+
 	def test_the_farmer_id_is_hidden_with_the_name_of_an_anonymous_submitter(self):
 		frappe.set_user(self.an_officer_holding(self.case_a, self.case_anon))
 		items = self.listed()
@@ -148,15 +212,15 @@ class TestFarmerIdOnTheList(FarmerCasesTestCase):
 class TestFarmerDocuments(FarmerCasesTestCase):
 	def setUp(self):
 		super().setUp()
-		self.a_clean = _attach(self.case_a, "land.pdf", document_type="Land Certificate")
-		self.a_pending = _attach(self.case_a, "photo.jpg", scan_status="Pending")
-		self.b_clean = _attach(self.case_b, "receipt.pdf", document_type="Receipt")
+		self.a_clean = _attach(self.case_a, "land.pdf", document_type="Land Certificate", uploaded=JAN_10)
+		self.a_pending = _attach(self.case_a, "photo.jpg", scan_status="Pending", uploaded=JAN_20)
+		self.b_clean = _attach(self.case_b, "receipt.pdf", document_type="Receipt", uploaded=FEB_01)
 		_attach(self.case_other, "someone-else.pdf")
-		self.anon_clean = _attach(self.case_anon, "anonymous.pdf")
+		self.anon_clean = _attach(self.case_anon, "anonymous.pdf", uploaded=JAN_20)
 
 	def documents(self, **params):
 		with _keep_transaction():
-			return attachment.list_farmer_documents(farmer_id=self.farmer, **params)
+			return attachment.list_farmer_documents(**{"farmer_id": self.farmer, **params})
 
 	def ids(self, result):
 		self.assertEqual(result["status"], "success", msg=result)
@@ -170,9 +234,8 @@ class TestFarmerDocuments(FarmerCasesTestCase):
 	def test_each_document_names_its_grievance_and_only_a_clean_one_can_be_viewed(self):
 		items = {item["attachment"]: item for item in self.documents()["data"]["items"]}
 		clean, pending = items[self.a_clean], items[self.a_pending]
-		self.assertEqual(
-			clean["ticket_number"], tn.display(frappe.db.get_value("Grievance", self.case_a, "ticket_number"))
-		)
+		ticket = frappe.db.get_value("Grievance", self.case_a, "ticket_number")
+		self.assertEqual(clean["ticket_number"], tn.display(ticket))
 		self.assertEqual(clean["view_url"], f"/api/v1/attachments/{self.a_clean}/view")
 		self.assertEqual(pending["scan_status"], "Pending")
 		self.assertIsNone(pending["view_url"])
@@ -180,6 +243,23 @@ class TestFarmerDocuments(FarmerCasesTestCase):
 	def test_an_officer_sees_only_the_cases_they_may_read_and_no_anonymous_one(self):
 		frappe.set_user(self.an_officer_holding(self.case_a, self.case_anon))
 		self.assertEqual(self.ids(self.documents()), {self.a_clean, self.a_pending})
+
+	def test_a_placed_review_officer_sees_only_their_desk_and_no_anonymous_case(self):
+		reviewer = a_user_with_role(C.ROLE_REVIEW_OFFICER, "farmer-docs-reviewer")
+		department = a_department()
+		a_desk(department, a_service_category(), "review_officer", (reviewer, a_leaf_area()))
+		for case in (self.case_a, self.case_anon):
+			frappe.db.set_value("Grievance", case, "assigned_dept", department)
+		frappe.set_user(reviewer)
+		self.assertEqual(self.ids(self.documents()), {self.a_clean, self.a_pending})
+
+	def test_a_submitter_sees_their_own_cases_including_their_anonymous_one(self):
+		frappe.set_user(self.a_submitter_of(self.case_a, self.case_anon))
+		self.assertEqual(self.ids(self.documents()), {self.a_clean, self.a_pending, self.anon_clean})
+
+	def test_a_development_agent_sees_the_cases_they_filed_but_no_anonymous_one(self):
+		frappe.set_user(self.an_agent_who_filed(self.case_b, self.case_anon))
+		self.assertEqual(self.ids(self.documents()), {self.b_clean})
 
 	def test_documents_are_paged_newest_first(self):
 		first = self.documents(page=1, page_size=3)
@@ -193,32 +273,42 @@ class TestFarmerDocuments(FarmerCasesTestCase):
 	def test_filters_narrow_the_list(self):
 		self.assertEqual(self.ids(self.documents(scan_status="Pending")), {self.a_pending})
 		self.assertEqual(self.ids(self.documents(document_type="Receipt")), {self.b_clean})
-		self.assertEqual(len(self.ids(self.documents(from_date=today(), to_date=today()))), 4)
-		self.assertEqual(self.ids(self.documents(to_date=add_days(today(), -1))), set())
+		self.assertEqual(
+			self.ids(self.documents(from_date="2026-01-20", to_date="2026-01-20")),
+			{self.a_pending, self.anon_clean},
+		)
+		self.assertEqual(self.ids(self.documents(from_date="2026-01-21")), {self.b_clean})
+		self.assertEqual(self.ids(self.documents(to_date="2026-01-10")), {self.a_clean})
 
 	def test_a_reversed_date_range_is_refused(self):
-		result = self.documents(from_date=today(), to_date=add_days(today(), -1))
+		result = self.documents(from_date="2026-01-20", to_date="2026-01-10")
+		self.assertEqual(result["code"], "VALIDATION_ERROR", msg=result)
+
+	def test_an_unknown_query_parameter_is_refused(self):
+		result = self.documents(scan_stauts="Pending")
 		self.assertEqual(result["code"], "VALIDATION_ERROR", msg=result)
 
 	def test_an_unknown_farmer_has_no_documents(self):
-		with _keep_transaction():
-			result = attachment.list_farmer_documents(farmer_id=_farmer_id())
+		result = self.documents(farmer_id=_farmer_id())
 		self.assertEqual(self.ids(result), set())
 		self.assertEqual(result["data"]["pagination"]["total_count"], 0)
 
 	def test_a_malformed_farmer_id_is_refused(self):
-		with _keep_transaction():
-			result = attachment.list_farmer_documents(farmer_id="bad id")
+		result = self.documents(farmer_id="bad id")
 		self.assertEqual(result["code"], "VALIDATION_ERROR", msg=result)
 
-	def test_a_submitter_may_not_list_a_farmers_documents(self):
-		frappe.set_user(a_user_with_role(C.ROLE_SUBMITTER, "farmer-docs-submitter"))
+	def test_a_user_without_a_case_role_is_refused(self):
+		frappe.set_user(a_user_with_role(C.ROLE_DASHBOARD_READER, "farmer-docs-outsider"))
 		result = self.documents()
 		self.assertEqual(result["code"], "PERMISSION_DENIED", msg=result)
 
-	def test_the_rest_route_binds_the_farmer_from_the_path(self):
-		import json
+	def test_the_answer_is_marked_never_to_be_cached(self):
+		# Frappe's process_response copies these onto the response, over its own default.
+		frappe.local.response_headers = Headers()
+		self.documents()
+		self.assertEqual(frappe.local.response_headers.get("Cache-Control"), "private, no-store")
 
+	def test_the_rest_route_binds_the_farmer_from_the_path(self):
 		from oan_auth_service.testing import api_request
 		from oan_auth_service.tests.utils import configured_keys
 
