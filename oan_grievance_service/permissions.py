@@ -549,6 +549,56 @@ def has_response_template_permission(doc, ptype="read", user=None):
 	return any(fits(scope) for scope in scopes)
 
 
+def _is_representative(user):
+	"""A user the central RBAC gives no list-level (`report`) right on organizations: it sees
+	only the organization it represents. Read from the role permissions, not from role names, so
+	a role granted that right sees them all. Reads the rows directly: has_permission would
+	call back into has_organization_permission."""
+	from frappe.permissions import get_role_permissions
+
+	return not get_role_permissions(frappe.get_meta("Grievance Organization"), user=user).get("report")
+
+
+def organization_query_conditions(user=None):
+	"""A representative lists only their own organization."""
+	user = user or frappe.session.user
+	if not _is_representative(user):
+		return ""
+	return f"`tabGrievance Organization`.representative_user = {frappe.db.escape(user)}"
+
+
+def has_organization_permission(doc, ptype="read", user=None):
+	"""Per-document check. Mirrors the list condition; a new organization has no representative yet."""
+	user = user or frappe.session.user
+	if ptype == "create" or not _is_representative(user):
+		return True
+	return doc.get("representative_user") == user
+
+
+def _manages_notifications(user):
+	"""Whether the role permissions give `user` write on Notification, so every notification
+	is theirs. Read from the rows: has_permission would call back into the check below."""
+	from frappe.permissions import get_role_permissions
+
+	return user == "Administrator" or bool(
+		get_role_permissions(frappe.get_meta("Notification"), user=user).get("write")
+	)
+
+
+def notification_query_conditions(user=None):
+	"""Others reach only Grievance notifications; core's Notification belongs to every app."""
+	user = user or frappe.session.user
+	if _manages_notifications(user):
+		return ""
+	return "`tabNotification`.document_type = 'Grievance'"
+
+
+def has_notification_permission(doc, ptype="read", user=None):
+	"""Per-document check. Mirrors the list condition for a single notification."""
+	user = user or frappe.session.user
+	return _manages_notifications(user) or doc.document_type == "Grievance"
+
+
 def outranks(approver, assignee, if_unplaced=True):
 	"""True when the approver sits strictly higher in the escalation chain.
 
@@ -605,6 +655,32 @@ def heads_category(user, category) -> bool:
 		):
 			return True
 	return False
+
+
+def headed_categories(user) -> list[str] | None:
+	"""Names of the categories a Desk Head reads; None when `user` is not limited to a desk.
+
+	Mirrors heads_category: a record with no category covers the categories its department
+	serves, or every category with no department. Anyone without the Desk Head role, and
+	administrators, are not limited here: their access is whatever their permissions grant.
+	"""
+	if is_unrestricted(user) or ROLE_DESK_HEAD not in frappe.get_roles(user):
+		return None
+	names = set()
+	for dept, cat in head_scopes(user):
+		if cat:
+			names.add(cat)
+		elif dept is None:
+			return None
+		else:
+			names.update(
+				frappe.get_all(
+					"Grievance RBAC Assignment",
+					filters={"department_scope": dept, "category_scope": ["is", "set"], "active": 1},
+					pluck="category_scope",
+				)
+			)
+	return sorted(names)
 
 
 def assert_heads_category(user, category) -> None:

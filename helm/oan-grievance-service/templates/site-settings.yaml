@@ -65,7 +65,8 @@ spec:
             if bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync &&
                bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_farmer_registry &&
                bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_mds_geography &&
-               bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_attachment_settings; then
+               bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_attachment_settings &&
+               bench --site "$SITE_NAME" enable-scheduler; then
               exit 0
             fi
             echo "attempt $attempt of {{ $job.attempts }} failed; retrying in 30s"; sleep 30

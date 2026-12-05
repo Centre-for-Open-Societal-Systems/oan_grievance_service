@@ -31,7 +31,6 @@ from oan_auth_service.api.utils import (
 	handle_api_errors,
 	page_meta,
 	require_permission,
-	require_role,
 	success_response,
 	validate_request,
 )
@@ -161,16 +160,6 @@ from oan_grievance_service.services import constants as C
 
 route = prefixed("/api/v1/attachments")
 farmer_route = prefixed("/api/v1/farmers")
-
-# Who may list a farmer's documents across grievances: submitters and development agents, the
-# staff who work cases, and the review officers who read them. Each sees only the grievances
-# they may already read.
-FARMER_DOCUMENT_ROLES = [
-	C.ROLE_SUBMITTER,
-	C.ROLE_ASSISTED_SUBMITTER,
-	*sorted(C.STAFF_ROLES),
-	C.ROLE_REVIEW_OFFICER,
-]
 
 # A grievance is evidence, not a file share. The prototype shows a small panel, and
 # an unbounded one is a denial-of-service surface on a public intake form.
@@ -554,7 +543,7 @@ class FarmerDocumentsRequest(PageParams):
 )
 @validate_request(FarmerDocumentsRequest)
 @handle_api_errors
-@require_role(FARMER_DOCUMENT_ROLES)
+@require_permission("Grievance", "read")
 def list_farmer_documents(
 	farmer_id: str,
 	page: int | str = 1,

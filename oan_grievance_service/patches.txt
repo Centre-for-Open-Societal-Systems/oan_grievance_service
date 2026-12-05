@@ -1,6 +1,7 @@
 [pre_model_sync]
 # Patches added in this section will be executed before doctypes are migrated
 # Read docs to understand patches: https://frappeframework.com/docs/v14/user/en/database-migrations
+oan_grievance_service.patches.deduplicate_administrative_areas
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
@@ -45,3 +46,4 @@ oan_grievance_service.patches.retire_sla_configurations
 oan_grievance_service.patches.set_national_id_defaults
 oan_grievance_service.patches.default_reopen_escalation_on
 oan_grievance_service.patches.lengthen_confirmation_window
+oan_grievance_service.patches.grant_notification_permissions
