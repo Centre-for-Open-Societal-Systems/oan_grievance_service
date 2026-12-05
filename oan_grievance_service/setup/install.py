@@ -657,6 +657,7 @@ def after_install():
 	seed_all()
 	# Install only: on migrate an administrator may have removed the defaults on purpose.
 	seed_state_timers()
+	seed_notification_permissions()
 	ensure_ivr_service_user()
 
 
@@ -681,7 +682,6 @@ def seed_all():
 		"service_provider_sources": seed_service_provider_sources(),
 		"response_templates": seed_response_templates(),
 		"notification_recipient_field": seed_recipient_custom_field(),
-		"notification_permissions": seed_notification_permissions(),
 		"notifications": seed_notifications(),
 		"administrative_areas": seed_administrative_areas(),
 		"region_ticket_codes": seed_region_ticket_codes(),
@@ -1300,7 +1300,10 @@ def seed_recipient_custom_field():
 
 
 def seed_notification_permissions():
-	"""Grant Notification read/write permissions for grievance roles via Custom DocPerm."""
+	"""Grant the default Notification rights to grievance roles via Custom DocPerm.
+
+	Install and a one-time patch only: on migrate an administrator may have removed them on purpose.
+	"""
 	from frappe.permissions import add_permission, update_permission_property
 
 	for role, ptypes in (

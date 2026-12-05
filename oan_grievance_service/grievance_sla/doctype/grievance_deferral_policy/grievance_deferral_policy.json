@@ -122,6 +122,7 @@
   },
   {
    "role": "Grievance Review Officer",
+   "read": 1,
    "report": 1
   }
  ],

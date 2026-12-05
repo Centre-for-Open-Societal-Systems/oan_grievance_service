@@ -50,9 +50,6 @@ from oan_grievance_service.services import dashboard
 route = prefixed("/api/v1")
 
 ADMIN_ROLES = [C.ROLE_ADMIN, "System Manager", "Administrator"]
-PUBLIC_CHART_ROLES = [C.ROLE_DASHBOARD_READER, *ADMIN_ROLES]
-# The JWT form: admins see everything, an officer sees the public charts for their desks.
-CHARTS_ROLES = [C.ROLE_OFFICER, *ADMIN_ROLES]
 MAX_CHARTS = 20
 MAX_SPAN_DAYS = 731
 LIMITS = {"region": 100, "service_category": 50, "assigned_dept": 100}
@@ -218,7 +215,6 @@ def _is_admin():
 	tier="officer-core",
 	# Transitional: JWT only once API-key callers have moved.
 	auth=("jwt", "api_key"),
-	roles=CHARTS_ROLES,
 )
 @handle_api_errors
 @require_permission("Grievance", "report")
@@ -312,6 +308,5 @@ for _chart_id in dashboard.PUBLIC_CHARTS:
 		tier="public-dashboards",
 		# Transitional: JWT only once the dashboards hold JWTs.
 		auth=("jwt", "api_key"),
-		roles=PUBLIC_CHART_ROLES,
 		security="FrappeTokenAuth",
 	)(_public_endpoint(_chart_id))

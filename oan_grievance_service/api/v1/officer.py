@@ -46,9 +46,6 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, PersonName, blank_to_none
 from oan_grievance_service.permissions import is_unrestricted
 from oan_grievance_service.services import officer as service
-from oan_grievance_service.services.constants import ADMIN_ROLES, ROLE_DESK_HEAD
-
-DESK_HEAD_ROLES = [*ADMIN_ROLES, ROLE_DESK_HEAD]
 
 route = prefixed("/api/v1/officers")
 

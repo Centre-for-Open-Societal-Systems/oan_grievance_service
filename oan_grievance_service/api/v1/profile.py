@@ -34,7 +34,7 @@ GRIEVANCE_MODULES = (
 	"Grievance Notification",
 	"Grievance Requests",
 )
-PERMISSION_ACTIONS = ("read", "create", "write", "delete", "export")
+PERMISSION_ACTIONS = ("read", "create", "write", "delete", "export", "report")
 
 
 @site_cache

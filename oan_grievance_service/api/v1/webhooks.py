@@ -27,8 +27,6 @@ from oan_grievance_service.services import ticket_number as tn
 
 route = prefixed("/api/v1")
 
-IVR_ROLES = [C.ROLE_SUBMITTER, C.ROLE_ADMIN, "System Manager", "Administrator"]
-
 
 class IvrGrievanceRequest(BaseModel):
 	"""A call, as the IVR platform reports it: the caller's number and, optionally, more."""
@@ -66,7 +64,6 @@ class IvrGrievanceRequest(BaseModel):
 	summary="File a grievance for an IVR caller from their phone number",
 	tier="ivr-webhooks",
 	auth="api_key",
-	roles=IVR_ROLES,
 	security="GatewayKeyAuth",
 	request_types=("application/json", "multipart/form-data"),
 )

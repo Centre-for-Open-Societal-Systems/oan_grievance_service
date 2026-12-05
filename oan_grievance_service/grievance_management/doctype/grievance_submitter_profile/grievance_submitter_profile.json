@@ -275,15 +275,11 @@
    "if_owner": 1,
    "print": 1,
    "read": 1,
-   "report": 0,
+   "report": 1,
    "role": "Grievance Assisted Submitter",
    "share": 1,
    "submit": 0,
    "write": 1
-  },
-  {
-   "role": "Grievance Assisted Submitter",
-   "report": 1
   }
  ],
  "row_format": "Dynamic",
