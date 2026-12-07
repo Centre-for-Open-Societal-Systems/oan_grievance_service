@@ -260,13 +260,13 @@ class TestDelegatedLoginProfile(FrappeTestCase):
 
 class TestResolvedPermissions(FrappeTestCase):
 	def test_notification_condition_scopes_grievance_roles_only(self):
-		with patch("frappe.get_roles", return_value=[C.ROLE_OFFICER]):
+		with patch("frappe.permissions.get_role_permissions", return_value={"read": 1}):
 			self.assertIn("document_type = 'Grievance'", notification_query_conditions("officer@example.com"))
-		with patch("frappe.get_roles", return_value=["System Manager"]):
+		with patch("frappe.permissions.get_role_permissions", return_value={"create": 1}):
 			self.assertEqual(notification_query_conditions("admin@example.com"), "")
 
 	def test_notification_document_check_denies_other_apps(self):
-		with patch("frappe.get_roles", return_value=[C.ROLE_ADMIN]):
+		with patch("frappe.permissions.get_role_permissions", return_value={"write": 1}):
 			other = frappe._dict(document_type="User")
 			ours = frappe._dict(document_type="Grievance")
 			self.assertFalse(has_notification_permission(other, user="admin@example.com"))
