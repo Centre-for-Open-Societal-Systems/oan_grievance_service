@@ -25,7 +25,7 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	page_meta,
-	require_role,
+	require_permission,
 	success_response,
 	validate_request,
 )
@@ -34,7 +34,6 @@ from pydantic import BaseModel, Field, field_validator
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, blank_to_none
 from oan_grievance_service.services import category_assignment as service
 from oan_grievance_service.services import classification
-from oan_grievance_service.services.constants import ADMIN_READ_ROLES, ADMIN_ROLES
 from oan_grievance_service.services.resolvers import resolve_department, resolve_service_category
 
 route = prefixed("/api/v1/category-assignments")
@@ -176,7 +175,7 @@ SLA_NOTE = (
 
 @route("", methods=("GET",), summary="List category assignments", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance RBAC Assignment", "report")
 @validate_request(ListCategoryAssignments)
 @api_doc(
 	summary="List category assignments",
@@ -225,7 +224,7 @@ def list_assignments(
 
 @route("/<assignment>", methods=("GET",), summary="Get a category assignment", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance RBAC Assignment", "report")
 @validate_request(AssignmentRef)
 @api_doc(
 	summary="Get a category assignment",
@@ -243,7 +242,7 @@ def get_assignment(assignment: str, **kwargs):
 
 @route("", methods=("POST",), summary="Create a category assignment", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_ROLES)
+@require_permission("Grievance Settings", "write")
 @validate_request(CreateCategoryAssignment)
 @api_doc(
 	summary="Create a category assignment",
@@ -284,7 +283,7 @@ def create_assignment(
 
 @route("/<assignment>", methods=("PATCH",), summary="Update a category assignment", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_ROLES)
+@require_permission("Grievance Settings", "write")
 @validate_request(UpdateCategoryAssignment, exclude_unset=True)
 @api_doc(
 	summary="Update a category assignment",
@@ -310,7 +309,7 @@ def update_assignment(assignment: str, **kwargs):
 
 @route("/<assignment>", methods=("DELETE",), summary="Deactivate a category assignment", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_ROLES)
+@require_permission("Grievance Settings", "write")
 @validate_request(AssignmentRef)
 @api_doc(
 	summary="Deactivate a category assignment",

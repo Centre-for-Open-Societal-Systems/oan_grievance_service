@@ -6,7 +6,7 @@ from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
 	SafeEmail,
 	handle_api_errors,
-	require_role,
+	require_permission,
 	success_response,
 	validate_request,
 )
@@ -30,7 +30,6 @@ from oan_grievance_service.grievance_management.doctype.grievance_submitter_prof
 	split_dedupe_key,
 )
 from oan_grievance_service.services import constants as C
-from oan_grievance_service.services.constants import ASSISTED_FILER_ROLES, STAFF_ROLES
 from oan_grievance_service.services.farmer_registry import farmer_contact_details, find_farmer
 from oan_grievance_service.services.identity import (
 	SCHEME_FAYDA,
@@ -444,7 +443,7 @@ def register_submitter(
 	tier="officer-core",
 )
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def unblock_submitter(profile_id: str, **kwargs):
 	"""Unblock a submitter profile, allowing them to file grievances."""
 	if not frappe.db.exists("Grievance Submitter Profile", profile_id):
@@ -474,7 +473,7 @@ def unblock_submitter(profile_id: str, **kwargs):
 )
 @validate_request(BlockSubmitterRequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def block_submitter(profile_id: str, reason: str, **kwargs):
 	"""Block a submitter profile, preventing new grievance submissions."""
 	if not frappe.db.exists("Grievance Submitter Profile", profile_id):
@@ -503,7 +502,7 @@ def block_submitter(profile_id: str, reason: str, **kwargs):
 	tier="officer-core",
 )
 @handle_api_errors
-@require_role(ASSISTED_FILER_ROLES)
+@require_permission("Grievance Submitter Profile", "report")
 def search_farmer(fayda_id: str = "", **kwargs):
 	"""Registry ID and name of the farmer with this Fayda ID."""
 	fayda_id = fayda_id.strip()
@@ -522,7 +521,7 @@ def search_farmer(fayda_id: str = "", **kwargs):
 	tier="officer-core",
 )
 @handle_api_errors
-@require_role(ASSISTED_FILER_ROLES)
+@require_permission("Grievance Submitter Profile", "report")
 def farmer_details(registry_id: str = "", **kwargs):
 	"""Contact details of the farmer with this registry ID (the `registry_id` that search returns)."""
 	registry_id = registry_id.strip()

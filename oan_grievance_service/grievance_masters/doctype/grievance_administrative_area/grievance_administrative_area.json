@@ -39,7 +39,8 @@
    "fieldname": "code",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Administrative Code"
+   "label": "Administrative Code",
+   "unique": 1
   },
   {
    "description": "The single Base32 character this region contributes to a ticket number, e.g. 3 for Oromia. Regions only; seeded from the official code. Excludes I, L, O and U.",

@@ -2,6 +2,7 @@
 
 import frappe
 from frappe import _
+from frappe.utils.caching import site_cache
 from oan_auth_service.api import operational_log as oplog
 from pydantic import BaseModel, Field
 
@@ -25,6 +26,25 @@ from oan_grievance_service.services.constants import ORG_STATUS_ACTIVE, ORG_TYPE
 # Submitter Profile fields the identity provider supplies (the "Identity provider details" section).
 IDENTITY_PROFILE_FIELDS = ("id_source", "street_address", "locality", "region", "postal_code", "country")
 
+GRIEVANCE_MODULES = (
+	"Grievance Management",
+	"Grievance Access Control",
+	"Grievance Masters",
+	"Grievance SLA",
+	"Grievance Notification",
+	"Grievance Requests",
+)
+PERMISSION_ACTIONS = ("read", "create", "write", "delete", "export", "report")
+
+
+@site_cache
+def _grievance_doctypes() -> list[str]:
+	"""Grievance DocTypes, plus core `Notification`, which `notification_template.py` checks."""
+	names = frappe.get_all(
+		"DocType", filters={"module": ["in", GRIEVANCE_MODULES], "istable": 0}, pluck="name"
+	)
+	return sorted({*names, "Notification"})
+
 
 def resolve_user_profile_hook(user_doc, roles=None) -> tuple[str, dict | None]:
 	"""Hook subscriber for oan_auth_service.api.v1.auth.get_me.
@@ -34,11 +54,19 @@ def resolve_user_profile_hook(user_doc, roles=None) -> tuple[str, dict | None]:
 	"""
 	user = user_doc.name
 	user_roles = set(roles or frappe.get_roles(user))
+	# Sorted "<DocType>:<action>" strings the user holds via Frappe DocPerms.
+	perms = [
+		f"{dt}:{action}"
+		for dt in _grievance_doctypes()
+		for action in PERMISSION_ACTIONS
+		if frappe.has_permission(dt, ptype=action, user=user)  # nosemgrep
+	]
 
 	# 1. Officer or Reviewer Profile (operational bounds from active scopes)
 	if user_roles & {ROLE_OFFICER, ROLE_REVIEW_OFFICER}:
 		profile = _staff_profile(user, ROLE_OFFICER in user_roles)
 		if profile:
+			profile["permissions"] = perms
 			return "grievance", profile
 
 	# 2. Submitter Profile (citizen / organization identity attributes)
@@ -87,6 +115,7 @@ def resolve_user_profile_hook(user_doc, roles=None) -> tuple[str, dict | None]:
 
 		return "grievance", {
 			**details,
+			"permissions": perms,
 			"profile_id": profile.get("name"),
 			"type": profile.get("submitter_type"),
 			"submitter_type": profile.get("submitter_type"),
@@ -114,6 +143,8 @@ def resolve_user_profile_hook(user_doc, roles=None) -> tuple[str, dict | None]:
 			else None,
 		}
 
+	if perms:
+		return "grievance", {"permissions": perms}
 	return "grievance", None
 
 
