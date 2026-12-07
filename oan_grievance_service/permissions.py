@@ -576,12 +576,12 @@ def has_organization_permission(doc, ptype="read", user=None):
 
 
 def _manages_notifications(user):
-	"""Whether the role permissions give `user` write on Notification, so every notification
+	"""Whether the role permissions give `user` create on Notification, so every notification
 	is theirs. Read from the rows: has_permission would call back into the check below."""
 	from frappe.permissions import get_role_permissions
 
 	return user == "Administrator" or bool(
-		get_role_permissions(frappe.get_meta("Notification"), user=user).get("write")
+		get_role_permissions(frappe.get_meta("Notification"), user=user).get("create")
 	)
 
 
