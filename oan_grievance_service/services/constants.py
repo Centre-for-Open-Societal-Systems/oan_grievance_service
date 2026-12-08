@@ -102,7 +102,7 @@ EVENT_DEADLINE_EXTENDED = "deadline_extended"
 # External Referral and J8), and planned a field visit (N3). Staging fix list B11.
 EVENT_REFERRED_EXTERNALLY = "referred_externally"
 EVENT_FIELD_VISIT_PLANNED = "field_visit_planned"
-# The link and PIN a sensitive anonymous case's submitter opens it with (STG-518), sent once at
+# The link and PIN a sensitive or anonymous case's submitter opens it with (STG-518), sent once at
 # filing, or once by the backfill for a case filed before the feature. The text is built in
 # services/guest_access.py, never from the Notification's template.
 EVENT_GUEST_ACCESS_ISSUED = "guest_access_issued"

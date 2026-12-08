@@ -722,7 +722,14 @@ def _has_address(recipient, grievance, channel) -> bool:
 	return True
 
 
-def queue(grievance, event_code, recipient_override=None, dispatch_now=True, include_submitter=True):
+def queue(
+	grievance,
+	event_code,
+	recipient_override=None,
+	dispatch_now=True,
+	include_submitter=True,
+	skip_submitter_channels=(),
+):
 	"""Write a Grievance Notification Log row for an event.
 
 	Returns the log rows created, which is an empty list when every matching
@@ -730,6 +737,8 @@ def queue(grievance, event_code, recipient_override=None, dispatch_now=True, inc
 	grievance. `dispatch_now=False` leaves the rows to the sweep, which paces a large batch.
 	`include_submitter=False` leaves out the event's templates for the submitter, for an event
 	that did not happen as far as they are concerned (a breach with nobody above to take it).
+	`skip_submitter_channels` leaves out the submitter's templates on channels where another
+	message already tells them.
 	"""
 	rows = []
 	guest_link = event_code in C.GUEST_ACCESS_EVENTS
@@ -762,7 +771,7 @@ def queue(grievance, event_code, recipient_override=None, dispatch_now=True, inc
 		)
 		role_level = notification.get("grievance_role_level")
 		to_submitter = recipient_role == RECIPIENT_SUBMITTER
-		if to_submitter and not include_submitter:
+		if to_submitter and (not include_submitter or notification.channel in skip_submitter_channels):
 			continue
 		# An override names the officer for every officer-facing template of the event (the one a
 		# case is escalated or reassigned to). A template for the submitter still goes to the

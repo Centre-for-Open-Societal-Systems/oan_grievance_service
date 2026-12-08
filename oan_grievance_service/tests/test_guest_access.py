@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.utils import add_to_date
-from frappe.utils.password import get_decrypted_password
+from frappe.utils.password import get_decrypted_password, remove_encrypted_password
 
 from oan_grievance_service import permissions
 from oan_grievance_service.api.v1 import _case_view as case_view
@@ -21,8 +21,8 @@ from oan_grievance_service.api.v1 import grievance as grievance_api
 from oan_grievance_service.grievance_management.doctype.grievance_timeline.grievance_timeline import (
 	GrievanceTimeline,
 )
+from oan_grievance_service.services import classification, guest_access, notifications
 from oan_grievance_service.services import constants as C
-from oan_grievance_service.services import guest_access, notifications
 from oan_grievance_service.services import ticket_number as tn
 from oan_grievance_service.setup.install import seed_notifications
 from oan_grievance_service.tests.fixtures import a_grievance, a_submitter_type, a_user_with_role
@@ -224,10 +224,21 @@ class TestIssuing(GuestAccessFixture):
 		self.assertEqual(case.assisted_by_officer, agent)
 		self.assertEqual([row.recipient for row in self.link_rows(case)], ["+251911234567"])
 
-	def test_ac3_an_ordinary_or_named_case_gets_no_link(self):
-		for case in (self.submit(grievance_type=self.ordinary_type), self.submit(is_anonymous=False)):
-			self.assertIsNone(self.access(case))
-			self.assertEqual(self.link_rows(case), [])
+	def test_ac3_an_ordinary_named_case_gets_no_link(self):
+		case = self.submit(grievance_type=self.ordinary_type, is_anonymous=False)
+		self.assertIsNone(self.access(case))
+		self.assertEqual(self.link_rows(case), [])
+
+	def test_a_named_sensitive_case_and_an_anonymous_ordinary_case_get_the_link_too(self):
+		"""Sensitive and anonymous cases follow one process (STG-534)."""
+		for payload in ({"is_anonymous": False}, {"grievance_type": self.ordinary_type}):
+			case = self.submit(**payload)
+			token, pin = self.pending(case).split(":", 1)
+			self.assertEqual(pin, self.filed["status_pin"])
+			self.assertEqual(self.verify(case, token, pin)[0], 200)
+			# The case has a mobile number only, so the link goes by SMS and no SMS acknowledgement does.
+			self.assertEqual([row.channel for row in self.link_rows(case)], ["SMS"])
+			self.assertNotIn("SMS", self.filing_rows(case))
 
 	def test_ac3_a_case_with_no_contact_gets_no_link(self):
 		case = frappe._dict(is_sensitive=1, is_anonymous=1, contact_mobile=None, contact_email=None)
@@ -292,31 +303,69 @@ class TestIssuing(GuestAccessFixture):
 	def test_a_case_gets_one_link_only(self):
 		case = self.an_open_case()
 		self.issued(case)
-		self.assertIsNone(guest_access.issue_for(case))
+		self.assertEqual(guest_access.issue_for(case), [])
 		self.assertEqual(len(self.link_rows(case)), 1)
 
 	def test_nothing_is_issued_without_the_pepper(self):
 		case = self.an_open_case()
 		with patch.dict(frappe.conf, {"guest_access_pepper": ""}):
-			self.assertIsNone(guest_access.issue_for(case))
+			self.assertEqual(guest_access.issue_for(case), [])
 		self.assertIsNone(self.access(case))
 
 	def test_no_record_is_kept_when_no_channel_can_take_the_message(self):
 		case = self.an_open_case()
 		with patch.object(notifications, "queue", return_value=[]):
-			self.assertIsNone(guest_access.issue_for(case))
+			self.assertEqual(guest_access.issue_for(case), [])
 		self.assertIsNone(self.access(case))
 
-	def test_a_failure_to_issue_never_stops_the_filing(self):
+	def test_issuing_returns_the_channels_the_link_went_out_on(self):
+		case = self.an_open_case(contact_email="farmer@example.com")
+		self.assertEqual(guest_access.issue(case, guest_access.SOURCE_FILING), {"Email", "SMS"})
+		self.assertEqual(guest_access.issue(case, guest_access.SOURCE_FILING), set())
+
+	def test_a_failure_to_issue_never_stops_the_filing_and_the_acknowledgement_still_goes(self):
 		with patch.object(guest_access, "issue_for", side_effect=RuntimeError("boom")):
 			case = self.submit()
 		self.assertTrue(frappe.db.exists("Grievance", case.name))
+		self.assertIn("SMS", self.filing_rows(case))
 
-	def test_the_status_pin_is_left_as_it_is(self):
-		"""Q1 is open: the case keeps its encrypted status PIN beside the hashed link PIN."""
+	def filing_rows(self, case):
+		return frappe.get_all(
+			"Grievance Notification Log",
+			filters={"grievance": case.name, "event": C.EVENT_SUBMISSION_RECEIVED},
+			pluck="channel",
+		)
+
+	def test_the_link_opens_with_the_status_pin_the_only_pin_there_is(self):
 		case = self.submit()
-		self.assertTrue(frappe.get_doc("Grievance", case.name).get_password("status_pin"))
-		self.assertTrue(self.access(case))
+		token, pin = self.pending(case).split(":", 1)
+		self.assertEqual(pin, classification.pin_of(case))
+		self.assertEqual(pin, self.filed["status_pin"])
+		self.assertEqual(self.verify(case, token, pin)[0], 200)
+
+	def test_a_case_with_no_status_pin_is_given_one_and_keeps_it(self):
+		case = self.an_open_case()
+		remove_encrypted_password("Grievance", case.name, "status_pin")
+		case.db_set("status_pin", None, update_modified=False)
+		_token, pin = self.issued(case)
+		case = frappe.get_doc("Grievance", case.name)
+		self.assertEqual(classification.pin_of(case), pin)
+		case.save(ignore_permissions=True)
+		self.assertEqual(classification.pin_of(case), pin)
+
+	def test_the_link_message_replaces_the_acknowledgement(self):
+		case = self.submit(contact_email="farmer@example.com")
+		self.assertEqual(sorted(row.channel for row in self.link_rows(case)), ["Email", "SMS"])
+		self.assertFalse({"Email", "SMS"} & set(self.filing_rows(case)))
+
+	def test_an_ordinary_named_case_keeps_its_acknowledgement(self):
+		case = self.submit(grievance_type=self.ordinary_type, is_anonymous=False)
+		self.assertIn("SMS", self.filing_rows(case))
+
+	def test_the_acknowledgement_still_goes_when_no_link_can_be_issued(self):
+		with patch.dict(frappe.conf, {"guest_access_pepper": ""}):
+			case = self.submit()
+		self.assertIn("SMS", self.filing_rows(case))
 
 	def test_the_filing_answer_shows_the_link_and_pin_to_a_self_filer_when_switched_on(self):
 		"""Temporary, while SMS and email are not delivering (guest_access_show_on_submit)."""
@@ -426,6 +475,7 @@ class TestReclassification(GuestAccessFixture):
 		case = self.a_voice_note_case()
 		self.reassign(case, self.sensitive_type)
 		token, pin = self.pending(case).split(":", 1)
+		self.assertEqual(pin, classification.pin_of(frappe.get_doc("Grievance", case.name)))
 		self.assertEqual(self.verify(case, token, pin)[0], 200)
 
 	def test_an_approved_reassignment_request_issues_it_too(self):
@@ -456,12 +506,13 @@ class TestReclassification(GuestAccessFixture):
 		self.assertFalse(case.is_sensitive)
 		self.assertEqual(self.access(case).status, "Active")
 
-	def test_a_named_case_gets_no_link(self):
+	def test_a_named_case_gets_the_link_too(self):
 		case = self.a_voice_note_case(is_anonymous=0)
 		data = self.reassign(case, self.sensitive_type)
 		self.assertTrue(case.is_sensitive)
-		self.assertFalse(data["guest_access_issued"])
-		self.assertIsNone(self.access(case))
+		self.assertTrue(data["guest_access_issued"])
+		token, pin = self.pending(case).split(":", 1)
+		self.assertEqual(pin, classification.pin_of(frappe.get_doc("Grievance", case.name)))
 
 	def test_a_case_with_no_contact_gets_no_link(self):
 		case = self.a_voice_note_case()
