@@ -1,6 +1,6 @@
-"""Link-and-PIN access to a sensitive anonymous case (STG-518).
+"""Link-and-PIN access to a sensitive or anonymous case (STG-518, STG-534).
 
-The submitter of a sensitive anonymous case is sent, once, a link and a PIN. The PIN is the case's
+The submitter of a sensitive or an anonymous case (the two follow one process) is sent, once, a link and a PIN. The PIN is the case's
 status PIN (`classification`), so a submitter only ever has one. With both they open
 that one case, without signing in, for as long as it is not closed. Who they are does not matter:
 a submitter with a login gets the link too, and can still sign in.
@@ -133,14 +133,13 @@ def link_has_ended(grievance) -> bool:
 
 
 def is_eligible(grievance) -> bool:
-	"""Whether a case gets a link: sensitive, anonymous, reachable, and not closed.
+	"""Whether a case gets a link: sensitive or anonymous, reachable, and not closed.
 
 	Whether the submitter has a login does not matter. A case with no mobile number and no email
 	address gets no link (Q9).
 	"""
 	return bool(
-		grievance.get("is_sensitive")
-		and grievance.get("is_anonymous")
+		classification.has_pin(grievance)
 		and (grievance.get("contact_mobile") or grievance.get("contact_email"))
 		and not link_has_ended(grievance)
 	)
@@ -242,7 +241,7 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> list:
 	token = secrets.token_urlsafe(TOKEN_BYTES)
 	pin = classification.pin_of(grievance)
 	if not pin:
-		# A case that is sensitive but has no status PIN yet (filed before PINs existed) gets one
+		# A case with no status PIN yet (filed before it would have had one) gets one
 		# now, kept on the case like any other. Not `save`: this can run from the case's own
 		# `on_update`. The dummy value keeps a later save from removing the stored PIN.
 		pin = classification.new_pin()
@@ -532,8 +531,7 @@ def backfill_candidates() -> list[str]:
 		.left_join(access)
 		.on(access.grievance == grievance.name)
 		.select(grievance.name)
-		.where(grievance.is_sensitive == 1)
-		.where(grievance.is_anonymous == 1)
+		.where((grievance.is_sensitive == 1) | (grievance.is_anonymous == 1))
 		.where(grievance.workflow_state.notin(list(link_ending_states())))
 		.where(
 			(grievance.contact_mobile.isnotnull() & (grievance.contact_mobile != ""))
@@ -546,7 +544,7 @@ def backfill_candidates() -> list[str]:
 
 
 def backfill_existing(dry_run: bool = True, limit: int | None = None) -> dict:
-	"""Issue a link and PIN, once, to each open sensitive anonymous case that has none.
+	"""Issue a link and PIN, once, to each open sensitive or anonymous case that has none.
 
 	Run by hand after deploy, never by a migrate, so no message leaves in the middle of one:
 

@@ -44,7 +44,7 @@ def record_submission(doc, created_on=None):
 def dispatch_filed(doc, flag_duplicates=True):
 	"""Tell the submitter, flag look-alikes and queue routing, once the case is in.
 
-	A sensitive anonymous case sends its submitter the link and PIN they open it with (STG-518)
+	A sensitive or anonymous case sends its submitter the link and PIN they open it with (STG-518)
 	in place of the acknowledgement, on each channel that takes it, so they get one message. A
 	failure there is logged, the acknowledgement goes as usual and the filing stands.
 	"""

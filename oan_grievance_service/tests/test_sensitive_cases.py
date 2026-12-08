@@ -551,9 +551,12 @@ class TestSensitiveSubmission(SensitiveFixture):
 		data, _case = self.submit(grievance_type=self.ordinary_type)
 		self.assertIn("is_sensitive", data["current_state"])
 
-	def test_an_anonymous_ordinary_submission_still_works(self):
-		_data, case = self.submit(grievance_type=self.ordinary_type, is_anonymous=True)
-		self.assertEqual(case.is_anonymous, 1)
+	def test_an_anonymous_ordinary_submission_gets_a_pin_and_keeps_the_staff_view(self):
+		data, case = self.submit(grievance_type=self.ordinary_type, is_anonymous=True)
+		self.assertEqual((case.is_anonymous, case.is_sensitive), (1, 0))
+		self.assertEqual(data["status_pin"], classification.pin_of(case))
+		self.assertRegex(data["status_pin"], r"^\d{6}$")
+		self.assertIn("is_sensitive", data["current_state"])
 
 	def test_the_submission_is_classified_by_the_backend_not_the_client(self):
 		_data, plain = self.submit(grievance_type=self.ordinary_type, is_sensitive=True)

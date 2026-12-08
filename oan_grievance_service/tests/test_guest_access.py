@@ -224,10 +224,21 @@ class TestIssuing(GuestAccessFixture):
 		self.assertEqual(case.assisted_by_officer, agent)
 		self.assertEqual([row.recipient for row in self.link_rows(case)], ["+251911234567"])
 
-	def test_ac3_an_ordinary_or_named_case_gets_no_link(self):
-		for case in (self.submit(grievance_type=self.ordinary_type), self.submit(is_anonymous=False)):
-			self.assertIsNone(self.access(case))
-			self.assertEqual(self.link_rows(case), [])
+	def test_ac3_an_ordinary_named_case_gets_no_link(self):
+		case = self.submit(grievance_type=self.ordinary_type, is_anonymous=False)
+		self.assertIsNone(self.access(case))
+		self.assertEqual(self.link_rows(case), [])
+
+	def test_a_named_sensitive_case_and_an_anonymous_ordinary_case_get_the_link_too(self):
+		"""Sensitive and anonymous cases follow one process (STG-534)."""
+		for payload in ({"is_anonymous": False}, {"grievance_type": self.ordinary_type}):
+			case = self.submit(**payload)
+			token, pin = self.pending(case).split(":", 1)
+			self.assertEqual(pin, self.filed["status_pin"])
+			self.assertEqual(self.verify(case, token, pin)[0], 200)
+			# The case has a mobile number only, so the link goes by SMS and no SMS acknowledgement does.
+			self.assertEqual([row.channel for row in self.link_rows(case)], ["SMS"])
+			self.assertNotIn("SMS", self.filing_rows(case))
 
 	def test_ac3_a_case_with_no_contact_gets_no_link(self):
 		case = frappe._dict(is_sensitive=1, is_anonymous=1, contact_mobile=None, contact_email=None)
@@ -347,8 +358,9 @@ class TestIssuing(GuestAccessFixture):
 		self.assertEqual(sorted(row.channel for row in self.link_rows(case)), ["Email", "SMS"])
 		self.assertFalse({"Email", "SMS"} & set(self.filing_rows(case)))
 
-	def test_a_named_sensitive_case_keeps_its_acknowledgement(self):
-		self.assertIn("SMS", self.filing_rows(self.submit(is_anonymous=False)))
+	def test_an_ordinary_named_case_keeps_its_acknowledgement(self):
+		case = self.submit(grievance_type=self.ordinary_type, is_anonymous=False)
+		self.assertIn("SMS", self.filing_rows(case))
 
 	def test_the_acknowledgement_still_goes_when_no_link_can_be_issued(self):
 		with patch.dict(frappe.conf, {"guest_access_pepper": ""}):
@@ -494,12 +506,13 @@ class TestReclassification(GuestAccessFixture):
 		self.assertFalse(case.is_sensitive)
 		self.assertEqual(self.access(case).status, "Active")
 
-	def test_a_named_case_gets_no_link(self):
+	def test_a_named_case_gets_the_link_too(self):
 		case = self.a_voice_note_case(is_anonymous=0)
 		data = self.reassign(case, self.sensitive_type)
 		self.assertTrue(case.is_sensitive)
-		self.assertFalse(data["guest_access_issued"])
-		self.assertIsNone(self.access(case))
+		self.assertTrue(data["guest_access_issued"])
+		token, pin = self.pending(case).split(":", 1)
+		self.assertEqual(pin, classification.pin_of(frappe.get_doc("Grievance", case.name)))
 
 	def test_a_case_with_no_contact_gets_no_link(self):
 		case = self.a_voice_note_case()

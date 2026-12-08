@@ -1229,17 +1229,16 @@ def submit(**kwargs):
 	attachments = store_uploads(doc, prepared, timeline_entry=submission.name) if prepared else []
 	intake.dispatch_filed(doc)
 
-	# A sensitive case gives whoever files it the PIN to check it with, and no hint of the desk. Filed on
-	# someone's behalf, the filer still gets only the submitter's view of the case: the permission rules
-	# bar them from it once it is filed.
+	# A sensitive or anonymous case gives whoever files it the PIN its link opens with. A sensitive case
+	# gives no hint of the desk, and filed on someone's behalf, the filer still gets only the submitter's
+	# view of the case: the permission rules bar them from it once it is filed.
 	from oan_grievance_service.services import classification
 
 	on_behalf = bool(doc.is_sensitive and doc.assisted_by_officer)
-	if not doc.is_sensitive:
-		sensitive_receipt = {"routing_rule": getattr(doc, "routing_rule", None)}
-	else:
-		sensitive_receipt = {"status_pin": classification.pin_of(doc), "routing_rule": None}
-	if doc.is_sensitive and not on_behalf:
+	sensitive_receipt = {"routing_rule": None if doc.is_sensitive else getattr(doc, "routing_rule", None)}
+	if classification.has_pin(doc):
+		sensitive_receipt["status_pin"] = classification.pin_of(doc)
+	if classification.has_pin(doc) and not doc.assisted_by_officer:
 		# TEMPORARY (STG-518), while SMS and email are not delivering: the link and PIN are shown
 		# once to the submitter who filed for themselves. Off unless `guest_access_show_on_submit`.
 		from oan_grievance_service.services import guest_access
