@@ -10,7 +10,7 @@
  "issingle": 1,
  "track_changes": 1,
  "links": [],
- "modified": "2026-11-26 12:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Management",
  "name": "Grievance Settings",
@@ -60,6 +60,17 @@
    "share": 0,
    "print": 0,
    "email": 0
+  },
+  {
+   "role": "System Manager",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "Grievance Admin",
+   "permlevel": 1,
+   "read": 1
   }
  ],
  "row_format": "Dynamic",
@@ -89,7 +100,17 @@
   "mds_base_url",
   "mds_geo_sync_enabled",
   "mds_geo_version",
-  "mds_last_synced_at"
+  "mds_last_synced_at",
+  "sec_guest_access",
+  "guest_access_base_url",
+  "guest_access_ending_states",
+  "guest_access_show_on_submit",
+  "col_guest_access",
+  "guest_access_max_attempts",
+  "guest_access_lock_minutes",
+  "guest_access_verify_ip_limit",
+  "guest_access_verify_ticket_limit",
+  "guest_access_verify_window_seconds"
  ],
  "fields": [
   {
@@ -241,6 +262,80 @@
    "fieldtype": "Datetime",
    "label": "Last MDS Sync",
    "read_only": 1
+  },
+  {
+   "fieldname": "sec_guest_access",
+   "fieldtype": "Section Break",
+   "label": "Guest Access Link",
+   "description": "The link and PIN sent to the submitter of a sensitive or anonymous case. The pepper that keys their hashes is not here: it stays in site_config as guest_access_pepper.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "guest_access_base_url",
+   "fieldtype": "Data",
+   "options": "URL",
+   "label": "Portal Base URL",
+   "description": "Portal address the link opens, e.g. https://grievance.example.org. While it is empty, no link is issued.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "guest_access_ending_states",
+   "fieldtype": "Small Text",
+   "label": "Link Stops Working In",
+   "default": "Closed",
+   "description": "Case statuses in which the link and PIN stop working, one per line.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "guest_access_show_on_submit",
+   "fieldtype": "Check",
+   "label": "Show Link and PIN on the Submit Screen",
+   "default": "0",
+   "description": "Temporary, while SMS and email are not delivering: the submitter who filed for themselves sees the link and PIN right after filing.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "col_guest_access",
+   "fieldtype": "Column Break",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "guest_access_max_attempts",
+   "fieldtype": "Int",
+   "label": "Wrong PINs Before Lock",
+   "default": "5",
+   "description": "Wrong PINs in a row before the link locks.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "guest_access_lock_minutes",
+   "fieldtype": "Int",
+   "label": "Lock Duration (Minutes)",
+   "default": "15",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "guest_access_verify_ip_limit",
+   "fieldtype": "Int",
+   "label": "Views per Client Address",
+   "default": "60",
+   "description": "Views allowed from one client address per rate limit window.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "guest_access_verify_ticket_limit",
+   "fieldtype": "Int",
+   "label": "PIN Checks per Case",
+   "default": "30",
+   "description": "PIN checks allowed on one case per rate limit window.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "guest_access_verify_window_seconds",
+   "fieldtype": "Int",
+   "label": "Rate Limit Window (Seconds)",
+   "default": "900",
+   "permlevel": 1
   }
  ]
 }

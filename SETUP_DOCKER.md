@@ -286,12 +286,15 @@ Give each environment its own `jwt_issuer`, so a staging token fails closed agai
 ```bash
 bench --site "$SITE" set-config grievance_clamav_host clamav
 bench --site "$SITE" set-config grievance_clamav_port 3310 --parse
+bench --site "$SITE" set-config guest_access_pepper "$(openssl rand -hex 32)"
 bench set-config -g workers '{"grievance_routing": {"timeout": 300}, "grievance_sla": {"timeout": 1800}, "grievance_scan": {"timeout": 300}, "grievance_notifications": {"timeout": 600}}' --parse
 ```
 
 The last line declares the grievance queues bench-wide. Without it `frappe.enqueue` rejects every routing, SLA, scan and notification job. Restart the stack after setting it so the workers pick it up.
 
 A new server's service provider directory stays empty until the `A2C Banks` source is completed once in Desk, with a dedicated A2C service account. Enabling it queues its first sync on the `long` queue, which upstream's `queue-long` service listens on (keep it running). See [`docs/service-provider-directory.md` section 6.1](docs/service-provider-directory.md).
+
+`guest_access_pepper` keys the hashes of the access link's token and PIN. It stays in site config, and changing it invalidates every link already sent. The rest of the access link is set by a System Manager in Desk → **Grievance Settings** → **Guest Access Link**. Set at least the **Portal Base URL**, or no link is sent. See [`docs/sensitive-urgent-handling.md`](docs/sensitive-urgent-handling.md#access-link-settings).
 
 The maximum deferral is set on the **Grievance Deferral Policy** doctype in Desk, not in site config. `grievance_max_deferral_days` and `grievance_sla_clock_start` are no longer read.
 

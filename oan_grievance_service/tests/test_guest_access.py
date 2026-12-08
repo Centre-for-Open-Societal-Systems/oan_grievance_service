@@ -8,9 +8,11 @@ router, as the portal's backend-for-frontend calls it.
 
 import json
 from contextlib import contextmanager
+from typing import ClassVar
 from unittest.mock import patch
 
 import frappe
+from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_to_date
 from frappe.utils.password import get_decrypted_password, remove_encrypted_password
 
@@ -33,9 +35,11 @@ from oan_grievance_service.tests.test_sensitive_cases import OFFICER_NAME, Sensi
 PEPPER = "test-pepper-for-guest-access-0123456789abcdef"
 BASE_URL = "https://grievance.example.test"
 VIEW = "/api/v1/guest/grievance"
-# Rate limits high enough that the suite's own calls from 127.0.0.1 never trip them.
-CONF = {
-	"guest_access_pepper": PEPPER,
+# The pepper is the one setting left in site_config (STG-535).
+CONF = {"guest_access_pepper": PEPPER}
+# The rest is on Grievance Settings. Rate limits high enough that the suite's own calls from
+# 127.0.0.1 never trip them.
+SETTINGS = {
 	"guest_access_base_url": BASE_URL,
 	"guest_access_verify_ip_limit": 100000,
 	"guest_access_verify_ticket_limit": 100000,
@@ -44,6 +48,20 @@ CONF = {
 }
 INVALID_MESSAGE = "Check the SMS/Email for the correct PIN."
 ALL_CANDIDATES = guest_access.backfill_candidates
+
+
+@contextmanager
+def guest_settings(**values):
+	"""Save these fields on Grievance Settings, as a System Manager would in Desk; put them back after."""
+	doc = frappe.get_doc(guest_access.SETTINGS_DOCTYPE)
+	before = {field: doc.get(field) for field in values}
+	doc.update(values)
+	doc.save(ignore_permissions=True)
+	try:
+		yield
+	finally:
+		frappe.db.set_single_value(guest_access.SETTINGS_DOCTYPE, before)
+		frappe.clear_document_cache(guest_access.SETTINGS_DOCTYPE, guest_access.SETTINGS_DOCTYPE)
 
 
 @contextmanager
@@ -72,9 +90,8 @@ class GuestAccessFixture(SensitiveFixture):
 
 	def setUp(self):
 		super().setUp()
-		conf = patch.dict(frappe.conf, CONF)
-		conf.start()
-		self.addCleanup(conf.stop)
+		self.enterContext(patch.dict(frappe.conf, CONF))
+		self.enterContext(guest_settings(**SETTINGS))
 
 	def an_open_case(self, **values):
 		values.setdefault("is_anonymous", 1)
@@ -312,6 +329,12 @@ class TestIssuing(GuestAccessFixture):
 			self.assertEqual(guest_access.issue_for(case), [])
 		self.assertIsNone(self.access(case))
 
+	def test_nothing_is_issued_without_the_portal_base_url(self):
+		case = self.an_open_case()
+		with guest_settings(guest_access_base_url=None):
+			self.assertEqual(guest_access.issue_for(case), [])
+		self.assertIsNone(self.access(case))
+
 	def test_no_record_is_kept_when_no_channel_can_take_the_message(self):
 		case = self.an_open_case()
 		with patch.object(notifications, "queue", return_value=[]):
@@ -368,8 +391,8 @@ class TestIssuing(GuestAccessFixture):
 		self.assertIn("SMS", self.filing_rows(case))
 
 	def test_the_filing_answer_shows_the_link_and_pin_to_a_self_filer_when_switched_on(self):
-		"""Temporary, while SMS and email are not delivering (guest_access_show_on_submit)."""
-		with patch.dict(frappe.conf, {"guest_access_show_on_submit": 1}):
+		"""Temporary, while SMS and email are not delivering (Grievance Settings switch)."""
+		with guest_settings(guest_access_show_on_submit=1):
 			case = self.submit(self.a_registered_farmer())
 		token, pin = self.pending(case).split(":", 1)
 		self.assertEqual(
@@ -385,7 +408,7 @@ class TestIssuing(GuestAccessFixture):
 
 	def test_someone_filing_on_the_submitters_behalf_is_never_shown_the_link(self):
 		agent = a_user_with_role("Grievance Assisted Submitter", "agent")
-		with patch.dict(frappe.conf, {"guest_access_show_on_submit": 1}):
+		with guest_settings(guest_access_show_on_submit=1):
 			for user in ("Administrator", agent):
 				self.submit(user)
 				self.assertNotIn("guest_access", self.filed)
@@ -523,7 +546,7 @@ class TestReclassification(GuestAccessFixture):
 	def test_a_case_in_a_state_that_ends_the_link_gets_none(self):
 		"""Closed itself cannot be changed at all; a site may end the link in other states too."""
 		case = self.a_voice_note_case()
-		with patch.dict(frappe.conf, {"guest_access_ending_states": [case.workflow_state]}):
+		with guest_settings(guest_access_ending_states=case.workflow_state):
 			data = self.reassign(case, self.sensitive_type)
 		self.assertTrue(case.is_sensitive)
 		self.assertFalse(data["guest_access_issued"])
@@ -673,7 +696,7 @@ class TestGuestView(GuestAccessFixture):
 	def test_ac10_the_link_locks_after_n_wrong_pins_even_for_the_right_one(self):
 		case = self.an_open_case()
 		token, pin = self.issued(case)
-		with patch.dict(frappe.conf, {"guest_access_max_attempts": 3}):
+		with guest_settings(guest_access_max_attempts=3):
 			for _ in range(3):
 				self.assertEqual(self.verify(case, token, _wrong(pin))[0], 401)
 			status, body = self.verify(case, token, pin)
@@ -711,7 +734,7 @@ class TestGuestView(GuestAccessFixture):
 		"""Ticket numbers are sequential: counting these would let anyone lock a submitter out."""
 		case = self.an_open_case()
 		_token, pin = self.issued(case)
-		with patch.dict(frappe.conf, {"guest_access_max_attempts": 2}):
+		with guest_settings(guest_access_max_attempts=2):
 			for _ in range(3):
 				self.verify(case, "y" * 22, pin)
 		access = self.access(case)
@@ -722,7 +745,7 @@ class TestGuestView(GuestAccessFixture):
 		case = self.an_open_case()
 		token, pin = self.issued(case)
 		frappe.cache.delete_value(f"grievance_guest:verify:ticket:{case.ticket_number}")
-		with patch.dict(frappe.conf, {"guest_access_verify_ticket_limit": 2}):
+		with guest_settings(guest_access_verify_ticket_limit=2):
 			junk = [self.verify(case, "z" * 22, pin)[0] for _ in range(5)]
 			self.assertEqual(junk, [401] * 5)
 			self.assertEqual(self.verify(case, token, pin)[0], 200)
@@ -733,7 +756,7 @@ class TestGuestView(GuestAccessFixture):
 		# Ticket numbers come from a counter the test rollback rewinds, so an earlier run's count
 		# for this number may still be in Redis.
 		frappe.cache.delete_value(f"grievance_guest:verify:ticket:{case.ticket_number}")
-		with patch.dict(frappe.conf, {"guest_access_verify_ticket_limit": 2}):
+		with guest_settings(guest_access_verify_ticket_limit=2):
 			statuses = [self.verify(case, token, _wrong(pin))[0] for _ in range(3)]
 		self.assertEqual(statuses, [401, 401, 429])
 
@@ -863,3 +886,213 @@ class TestBackfill(GuestAccessFixture):
 		self.assertEqual(first["issued"], 1)
 		self.assertEqual((second["matching"], second["issued"]), (0, 0))
 		self.assertEqual(len(self.link_rows(case)), 1)
+
+
+class _SettingsCase(FrappeTestCase):
+	# Known values for every field, so each test starts from the same place whatever the site holds.
+	BASELINE: ClassVar[dict] = {
+		"guest_access_base_url": BASE_URL,
+		"guest_access_max_attempts": 5,
+		"guest_access_lock_minutes": 15,
+		"guest_access_verify_ip_limit": 60,
+		"guest_access_verify_ticket_limit": 30,
+		"guest_access_verify_window_seconds": 900,
+		"guest_access_ending_states": C.STATE_CLOSED,
+		"guest_access_show_on_submit": 0,
+	}
+
+	def setUp(self):
+		super().setUp()
+		self.enterContext(patch.dict(frappe.conf, CONF))
+		self.enterContext(guest_settings(**self.BASELINE))
+
+	def stored(self, fieldname):
+		return frappe.get_doc(guest_access.SETTINGS_DOCTYPE).get(fieldname)
+
+
+class TestGuestAccessSettings(_SettingsCase):
+	"""STG-535: every setting but the pepper is on Grievance Settings, and only a System Manager changes it."""
+
+	def test_every_setting_is_read_from_grievance_settings(self):
+		with guest_settings(
+			guest_access_base_url="https://portal.example.test/",
+			guest_access_max_attempts=7,
+			guest_access_lock_minutes=20,
+			guest_access_verify_ip_limit=61,
+			guest_access_verify_ticket_limit=31,
+			guest_access_verify_window_seconds=600,
+			guest_access_ending_states="Closed\nRejected",
+			guest_access_show_on_submit=1,
+		):
+			self.assertEqual(
+				guest_access.settings(),
+				guest_access.Settings(
+					pepper=PEPPER,
+					base_url="https://portal.example.test",
+					max_attempts=7,
+					lock_minutes=20,
+					verify_ip_limit=61,
+					verify_ticket_limit=31,
+					verify_window_seconds=600,
+				),
+			)
+			self.assertEqual(guest_access.link_ending_states(), (C.STATE_CLOSED, C.STATE_REJECTED))
+			self.assertTrue(guest_access.shown_on_submit())
+
+	def test_a_saved_change_applies_at_once(self):
+		"""Read through the document cache, which a save clears: no restart, no stale value."""
+		self.assertEqual(guest_access.settings().max_attempts, 5)
+		with guest_settings(guest_access_max_attempts=9):
+			self.assertEqual(guest_access.settings().max_attempts, 9)
+
+	def test_a_new_site_has_the_defaults(self):
+		new = frappe.new_doc(guest_access.SETTINGS_DOCTYPE)
+		self.assertEqual(
+			{field: new.get(field) for field in self.BASELINE},
+			{**self.BASELINE, "guest_access_base_url": None},
+		)
+
+	def test_the_pepper_is_read_only_from_site_config(self):
+		meta = frappe.get_meta(guest_access.SETTINGS_DOCTYPE)
+		self.assertFalse([df.fieldname for df in meta.fields if "pepper" in df.fieldname])
+		self.assertEqual(guest_access.settings().pepper, PEPPER)
+		with patch.dict(frappe.conf, {"guest_access_pepper": ""}):
+			self.assertFalse(guest_access.settings().ready)
+
+	def test_the_old_site_config_keys_are_no_longer_read(self):
+		old = {
+			"guest_access_base_url": "https://old.example.test",
+			"guest_access_max_attempts": 2,
+			"guest_access_ending_states": [C.STATE_REJECTED],
+			"guest_access_show_on_submit": 1,
+		}
+		with guest_settings(guest_access_base_url=None), patch.dict(frappe.conf, old):
+			conf = guest_access.settings()
+			self.assertIsNone(conf.base_url)
+			self.assertFalse(conf.ready)
+			self.assertEqual(conf.max_attempts, 5)
+			self.assertEqual(guest_access.link_ending_states(), (C.STATE_CLOSED,))
+			self.assertFalse(guest_access.shown_on_submit())
+
+	def test_only_a_system_manager_can_change_the_section(self):
+		doc = frappe.get_doc(guest_access.SETTINGS_DOCTYPE)
+		fields = [df.fieldname for df in doc.meta.fields if df.fieldname.startswith("guest_access_")]
+		self.assertEqual(len(fields), len(self.BASELINE))
+		self.assertEqual({doc.meta.get_field(f).permlevel for f in fields}, {1})
+
+		manager = a_user_with_role("System Manager", "manager")
+		admin = a_user_with_role("Grievance Admin", "admin")
+		officer = a_user_with_role("Grievance Officer", "officer")
+		try:
+			for user, can_read, can_write in ((manager, 1, 1), (admin, 1, 0), (officer, 0, 0)):
+				frappe.set_user(user)
+				doc = frappe.get_doc(guest_access.SETTINGS_DOCTYPE)
+				self.assertEqual(
+					(
+						bool(
+							doc.has_permlevel_access_to("guest_access_max_attempts", permission_type="read")
+						),
+						bool(
+							doc.has_permlevel_access_to("guest_access_max_attempts", permission_type="write")
+						),
+					),
+					(bool(can_read), bool(can_write)),
+					user,
+				)
+
+			# A Grievance Admin can still save the rest of the settings; the section is kept as it was.
+			frappe.set_user(admin)
+			doc = frappe.get_doc(guest_access.SETTINGS_DOCTYPE)
+			doc.guest_access_max_attempts = 99
+			doc.save()
+			frappe.set_user("Administrator")
+			self.assertEqual(self.stored("guest_access_max_attempts"), 5)
+
+			frappe.set_user(manager)
+			doc = frappe.get_doc(guest_access.SETTINGS_DOCTYPE)
+			doc.guest_access_max_attempts = 8
+			doc.save()
+			frappe.set_user("Administrator")
+			self.assertEqual(guest_access.settings().max_attempts, 8)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_numbers_must_be_at_least_one(self):
+		for fieldname, _default in guest_access.INT_SETTINGS.values():
+			doc = frappe.get_doc(guest_access.SETTINGS_DOCTYPE)
+			doc.set(fieldname, 0)
+			with self.assertRaises(frappe.ValidationError, msg=fieldname):
+				doc.save(ignore_permissions=True)
+
+	def test_the_ending_statuses_must_be_case_statuses(self):
+		doc = frappe.get_doc(guest_access.SETTINGS_DOCTYPE)
+		doc.guest_access_ending_states = "Closed\nFinished"
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)
+
+	def test_an_empty_status_list_is_saved_as_closed(self):
+		with guest_settings(guest_access_ending_states=" \n"):
+			self.assertEqual(self.stored("guest_access_ending_states"), C.STATE_CLOSED)
+			self.assertEqual(guest_access.link_ending_states(), (C.STATE_CLOSED,))
+
+
+class TestMoveFromSiteConfigPatch(_SettingsCase):
+	"""After migrate, a site that had the keys in site_config has the same values in Grievance Settings."""
+
+	def migrate(self, conf):
+		from oan_grievance_service.patches import move_guest_access_settings_from_site_config as patch_
+
+		with patch.dict(frappe.conf), patch.object(frappe, "reload_doc"):
+			# Exactly `conf`: the site running the tests may hold keys of its own.
+			for key in [k for k in frappe.conf if k.startswith("guest_access_")]:
+				if key != guest_access.PEPPER_KEY:
+					del frappe.conf[key]
+			frappe.conf.update(conf)
+			patch_.execute()
+
+	def test_a_site_keeps_the_values_it_had_in_site_config(self):
+		with guest_settings(guest_access_base_url=None):
+			self.migrate(
+				{
+					"guest_access_base_url": "https://old.example.test",
+					"guest_access_max_attempts": 4,
+					# 0 meant the default before, so it does not overwrite the stored value.
+					"guest_access_lock_minutes": 0,
+					"guest_access_verify_ip_limit": 70,
+					"guest_access_verify_ticket_limit": 40,
+					"guest_access_verify_window_seconds": 300,
+					# A status the workflow does not have never matched a case; it is dropped.
+					"guest_access_ending_states": [C.STATE_CLOSED, C.STATE_REJECTED, "Finished"],
+					"guest_access_show_on_submit": True,
+				}
+			)
+			self.assertEqual(
+				guest_access.settings(),
+				guest_access.Settings(
+					pepper=PEPPER,
+					base_url="https://old.example.test",
+					max_attempts=4,
+					lock_minutes=15,
+					verify_ip_limit=70,
+					verify_ticket_limit=40,
+					verify_window_seconds=300,
+				),
+			)
+			self.assertEqual(guest_access.link_ending_states(), (C.STATE_CLOSED, C.STATE_REJECTED))
+			self.assertTrue(guest_access.shown_on_submit())
+			# The pepper is not copied anywhere.
+			self.assertNotIn(PEPPER, json.dumps(frappe.db.get_singles_dict(guest_access.SETTINGS_DOCTYPE)))
+
+	def test_fields_with_nothing_stored_take_their_defaults(self):
+		"""A site that saved its settings before the fields existed, and set none of the keys."""
+		for fieldname in self.BASELINE:
+			frappe.db.sql(
+				"delete from `tabSingles` where doctype = %s and field = %s",
+				(guest_access.SETTINGS_DOCTYPE, fieldname),
+			)
+		frappe.clear_document_cache(guest_access.SETTINGS_DOCTYPE, guest_access.SETTINGS_DOCTYPE)
+		self.migrate({})
+		self.assertEqual(
+			{field: self.stored(field) for field in self.BASELINE},
+			{**self.BASELINE, "guest_access_base_url": None},
+		)

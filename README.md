@@ -75,11 +75,15 @@ scheduler off accepts grievances and then does nothing with them.
 Every key is optional and falls back to a documented default. Set them in the
 site's `site_config.json`.
 
-| Key                         | Default      | Effect                                            |
-| --------------------------- | ------------ | ------------------------------------------------- |
-| `grievance_clamav_host`     | unset        | ClamAV daemon host. **Unset means no scanning.**  |
-| `grievance_clamav_port`     | `3310`       | ClamAV daemon port                                |
-| `grievance_sla_clock_start` | `assignment` | Start the SLA clock at `assignment` or `creation` |
+| Key                         | Default      | Effect                                                        |
+| --------------------------- | ------------ | ------------------------------------------------------------- |
+| `grievance_clamav_host`     | unset        | ClamAV daemon host. **Unset means no scanning.**              |
+| `grievance_clamav_port`     | `3310`       | ClamAV daemon port                                            |
+| `grievance_sla_clock_start` | `assignment` | Start the SLA clock at `assignment` or `creation`             |
+| `guest_access_pepper`       | unset        | Secret for the access link's hashes. **Unset means no link.** |
+
+The access link's other settings are on **Grievance Settings** (System Manager only), not in
+site config.
 
 ## Setup & Configuration Guides
 

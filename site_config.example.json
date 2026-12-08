@@ -28,6 +28,8 @@
   "grievance_clamav_host": "clamav",
   "grievance_clamav_port": 3310,
 
+  "guest_access_pepper": "long_random_secret_here",
+
   "installed_apps": [
     "frappe",
     "oan_auth_service",
