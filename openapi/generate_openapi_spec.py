@@ -370,7 +370,7 @@ data(
 					"pin": S(example="482913", description="The PIN the link is opened with"),
 				},
 				description="TEMPORARY, while SMS and email are not delivering: the link and PIN of a "
-				"sensitive anonymous case, for the submitter who filed it themselves. Present only when "
+				"sensitive or anonymous case, for the submitter who filed it themselves. Present only when "
 				"site_config sets guest_access_show_on_submit.",
 			),
 			"can_request_more_info": B(description="Whether the submitter can be contacted"),
