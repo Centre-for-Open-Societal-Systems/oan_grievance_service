@@ -7,6 +7,7 @@ router, as the portal's backend-for-frontend calls it.
 """
 
 import json
+import os
 from contextlib import contextmanager
 from typing import ClassVar
 from unittest.mock import patch
@@ -26,6 +27,7 @@ from oan_grievance_service.grievance_management.doctype.grievance_timeline.griev
 from oan_grievance_service.services import classification, guest_access, notifications
 from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import ticket_number as tn
+from oan_grievance_service.setup import site_settings
 from oan_grievance_service.setup.install import seed_notifications
 from oan_grievance_service.tests.fixtures import a_grievance, a_submitter_type, a_user_with_role
 from oan_grievance_service.tests.test_attachment_api import _jpeg, _pdf, _Request, _Upload
@@ -1034,6 +1036,46 @@ class TestGuestAccessSettings(_SettingsCase):
 		with guest_settings(guest_access_ending_states=" \n"):
 			self.assertEqual(self.stored("guest_access_ending_states"), C.STATE_CLOSED)
 			self.assertEqual(guest_access.link_ending_states(), (C.STATE_CLOSED,))
+
+
+class TestHelmSync(_SettingsCase):
+	"""The chart's site-settings Job writes the fields its `guestAccess` values name, and nothing else."""
+
+	def sync(self, values):
+		with patch.dict(os.environ, {site_settings.GUEST_ACCESS_ENV: json.dumps(values)}):
+			site_settings.sync_guest_access()
+
+	def test_the_chart_default_sets_the_portal_address_and_leaves_the_rest(self):
+		with guest_settings(guest_access_base_url=None, guest_access_max_attempts=8):
+			self.sync({"guest_access_base_url": "https://grievance.example.org"})
+			self.assertEqual(guest_access.settings().base_url, "https://grievance.example.org")
+			# A System Manager's change survives an upgrade.
+			self.assertEqual(guest_access.settings().max_attempts, 8)
+
+	def test_an_environment_may_override_a_field(self):
+		self.sync(
+			{
+				"guest_access_show_on_submit": "1",
+				"guest_access_ending_states": [C.STATE_CLOSED, C.STATE_REJECTED],
+			}
+		)
+		self.assertTrue(guest_access.shown_on_submit())
+		self.assertEqual(guest_access.link_ending_states(), (C.STATE_CLOSED, C.STATE_REJECTED))
+
+	def test_nothing_set_changes_nothing(self):
+		before = guest_access.settings()
+		self.sync({})
+		self.assertEqual(guest_access.settings(), before)
+
+	def test_the_pepper_and_other_fields_are_refused(self):
+		hours = self.stored("change_request_hours")
+		for key, value in ((guest_access.PEPPER_KEY, PEPPER), ("change_request_hours", 99)):
+			with self.assertRaises(frappe.ValidationError, msg=key):
+				self.sync({key: value})
+		stored = frappe.db.get_singles_dict(guest_access.SETTINGS_DOCTYPE)
+		self.assertNotIn(guest_access.PEPPER_KEY, stored)
+		self.assertNotIn(PEPPER, json.dumps(stored))
+		self.assertEqual(self.stored("change_request_hours"), hours)
 
 
 class TestMoveFromSiteConfigPatch(_SettingsCase):

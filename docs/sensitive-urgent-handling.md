@@ -165,6 +165,8 @@ The link is configured in two places (STG-535):
 
 Numbers must be at least 1, and each status must be one of the Grievance Workflow's. Without the pepper or the base URL, no link is issued and the view refuses every request (`GUEST_ACCESS_UNAVAILABLE`).
 
+**Helm.** The `oan-grievance-service` chart generates the pepper once as Secret `oan-grievance-guest-access-pepper`, keeps it across upgrades, and writes it into site_config (`frappe.siteConfig.secretValues`). Its site-settings Job sets the Portal Base URL to `https://grievance.<global.baseDomain>` (values `guestAccess`, `setup/site_settings.sync_guest_access`) and leaves the other fields to Desk. A field added to `guestAccess` is overwritten on every upgrade, so set one there only on purpose, for example `guest_access_show_on_submit: 1` on dev.
+
 **Upgrading.** These settings used to be site_config keys of the same names. `migrate` (patch `move_guest_access_settings_from_site_config`) copies any value a site had into Grievance Settings. A status the workflow does not have is dropped. After that the old keys are not read and can be removed from `site_config.json`. Keep `guest_access_pepper`.
 
 ## Officer view
