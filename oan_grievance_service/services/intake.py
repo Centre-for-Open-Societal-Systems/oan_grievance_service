@@ -48,7 +48,7 @@ def dispatch_filed(doc, flag_duplicates=True):
 	in place of the acknowledgement, on each channel that takes it, so they get one message. A
 	failure there is logged, the acknowledgement goes as usual and the filing stands.
 	"""
-	link_channels = guest_access.issue_on_filing(doc)
+	link_channels = guest_access.issue(doc, guest_access.SOURCE_FILING)
 	notifications.queue(doc, C.EVENT_SUBMISSION_RECEIVED, skip_submitter_channels=link_channels)
 	if finish_at_intake(doc):
 		return

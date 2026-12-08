@@ -36,7 +36,11 @@ import frappe
 from frappe import _
 from frappe.translate import print_language
 from frappe.utils import add_to_date, cint, get_datetime, now_datetime, sbool
-from frappe.utils.password import get_decrypted_password, remove_encrypted_password
+from frappe.utils.password import (
+	get_decrypted_password,
+	remove_encrypted_password,
+	set_encrypted_password,
+)
 from oan_auth_service.api import operational_log as oplog
 from oan_auth_service.api.utils import check_rate_limit, error_response
 from passlib.hash import pbkdf2_sha256
@@ -188,19 +192,36 @@ def _spend_a_pin_check(pepper: str, pin: str) -> None:
 # -------
 
 
-def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
-	"""Give an eligible case its link and PIN and queue the message that carries them.
+def issue(grievance, source: str) -> set[str]:
+	"""`issue_for`, which must never break the filing or change that calls it.
 
-	Returns the access record's name, or None when the case is not eligible, already has one,
-	the feature is not configured, or no channel could take the message (no Notification enabled
-	for the event, or no address on the case). In that last case the record is not kept, so the
-	backfill can issue it later. A filing or a reclassification sends at once; a backfill leaves
-	its messages to the notification sweep, which paces them.
+	A failure is rolled back, logged, and counts as nothing issued. Returns the channels the link
+	message was queued on: at filing, the acknowledgement is not sent again on those.
+	"""
+	save_point = "guest_access_issue"
+	frappe.db.savepoint(save_point)
+	try:
+		return {row.channel for row in issue_for(grievance, source)}
+	except Exception:
+		frappe.db.rollback(save_point=save_point)
+		oplog.log_error(title="Guest access link not issued", message=frappe.get_traceback())
+		return set()
+
+
+def issue_for(grievance, source: str = SOURCE_FILING) -> list:
+	"""Give an eligible case its link and queue the message that carries the link and the PIN.
+
+	The PIN is the case's status PIN, so the submitter has only one. Returns the queued Grievance
+	Notification Log rows, or an empty list when the case is not eligible, already has a link, the
+	feature is not configured, or no channel could take the message (no Notification enabled for
+	the event, or no address on the case). In that last case no record is kept, so the backfill can
+	issue it later. A filing or a reclassification sends at once; a backfill leaves its messages to
+	the notification sweep, which paces them.
 	"""
 	from oan_grievance_service.services import notifications
 
 	if not is_eligible(grievance) or frappe.db.exists(ACCESS, {"grievance": grievance.name}):
-		return None
+		return []
 	conf = settings()
 	if not conf.ready:
 		oplog.emit(
@@ -216,10 +237,17 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 				if not value
 			],
 		)
-		return None
+		return []
 
 	token = secrets.token_urlsafe(TOKEN_BYTES)
-	pin = classification.ensure_pin(grievance)
+	pin = classification.pin_of(grievance)
+	if not pin:
+		# A case that is sensitive but has no status PIN yet (filed before PINs existed) gets one
+		# now, kept on the case like any other. Not `save`: this can run from the case's own
+		# `on_update`. The dummy value keeps a later save from removing the stored PIN.
+		pin = classification.new_pin()
+		set_encrypted_password("Grievance", grievance.name, pin, "status_pin")
+		grievance.db_set("status_pin", "*" * len(pin), update_modified=False)
 	access = frappe.get_doc(
 		{
 			"doctype": ACCESS,
@@ -236,7 +264,7 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 	if not rows:
 		frappe.delete_doc(ACCESS, access.name, force=True, ignore_permissions=True)
 		oplog.emit("guest_access.not_sent", logging.WARNING, grievance=grievance.name, source=source)
-		return None
+		return []
 
 	oplog.emit(
 		"guest_access.issued",
@@ -244,27 +272,11 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 		source=source,
 		channels=sorted({row.channel for row in rows}),
 	)
-	return access.name
-
-
-def issue_on_filing(grievance) -> set[str]:
-	"""`issue_for` at filing, which it must never break: a failure is logged and the case stands.
-
-	Returns the channels the link message was queued on, so the filing sends nothing else there.
-	"""
-	if not _issue_without_failing(grievance, SOURCE_FILING):
-		return set()
-	return set(
-		frappe.get_all(
-			NOTIFICATION_LOG,
-			filters={"grievance": grievance.name, "event": EVENT_FOR_SOURCE[SOURCE_FILING]},
-			pluck="channel",
-		)
-	)
+	return rows
 
 
 def issue_on_reclassification(grievance) -> None:
-	"""`issue_for` once a case has become sensitive (STG-528), without breaking the change.
+	"""`issue` once a case has become sensitive (STG-528), without breaking the change.
 
 	A voice note is filed under Other / Other, which is not sensitive, so it gets no link at
 	filing. When the officer who listened to it moves it to a sensitive type, its submitter gets
@@ -274,24 +286,13 @@ def issue_on_reclassification(grievance) -> None:
 	The change request that moved the case (`flags.change_request`) is remembered for this request,
 	so the reassignment's answer can tell the officer a link went out (`issued_by`).
 	"""
-	if _issue_without_failing(grievance, SOURCE_RECLASSIFICATION) and grievance.flags.change_request:
+	if issue(grievance, SOURCE_RECLASSIFICATION) and grievance.flags.change_request:
 		frappe.flags.setdefault("guest_access_issued_by", set()).add(grievance.flags.change_request)
 
 
 def issued_by(change_request: str) -> bool:
 	"""Whether applying this change request sent the case's submitter a link and PIN."""
 	return change_request in (frappe.flags.get("guest_access_issued_by") or ())
-
-
-def _issue_without_failing(grievance, source: str) -> str | None:
-	save_point = "guest_access_issue"
-	frappe.db.savepoint(save_point)
-	try:
-		return issue_for(grievance, source)
-	except Exception:
-		frappe.db.rollback(save_point=save_point)
-		oplog.log_error(title="Guest access link not issued", message=frappe.get_traceback())
-		return None
 
 
 def message_text(grievance, event_code: str, token: str | None = None, pin: str | None = None):

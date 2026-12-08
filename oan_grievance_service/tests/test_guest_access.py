@@ -292,25 +292,31 @@ class TestIssuing(GuestAccessFixture):
 	def test_a_case_gets_one_link_only(self):
 		case = self.an_open_case()
 		self.issued(case)
-		self.assertIsNone(guest_access.issue_for(case))
+		self.assertEqual(guest_access.issue_for(case), [])
 		self.assertEqual(len(self.link_rows(case)), 1)
 
 	def test_nothing_is_issued_without_the_pepper(self):
 		case = self.an_open_case()
 		with patch.dict(frappe.conf, {"guest_access_pepper": ""}):
-			self.assertIsNone(guest_access.issue_for(case))
+			self.assertEqual(guest_access.issue_for(case), [])
 		self.assertIsNone(self.access(case))
 
 	def test_no_record_is_kept_when_no_channel_can_take_the_message(self):
 		case = self.an_open_case()
 		with patch.object(notifications, "queue", return_value=[]):
-			self.assertIsNone(guest_access.issue_for(case))
+			self.assertEqual(guest_access.issue_for(case), [])
 		self.assertIsNone(self.access(case))
 
-	def test_a_failure_to_issue_never_stops_the_filing(self):
+	def test_issuing_returns_the_channels_the_link_went_out_on(self):
+		case = self.an_open_case(contact_email="farmer@example.com")
+		self.assertEqual(guest_access.issue(case, guest_access.SOURCE_FILING), {"Email", "SMS"})
+		self.assertEqual(guest_access.issue(case, guest_access.SOURCE_FILING), set())
+
+	def test_a_failure_to_issue_never_stops_the_filing_and_the_acknowledgement_still_goes(self):
 		with patch.object(guest_access, "issue_for", side_effect=RuntimeError("boom")):
 			case = self.submit()
 		self.assertTrue(frappe.db.exists("Grievance", case.name))
+		self.assertIn("SMS", self.filing_rows(case))
 
 	def filing_rows(self, case):
 		return frappe.get_all(
