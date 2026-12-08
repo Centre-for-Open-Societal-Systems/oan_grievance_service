@@ -973,7 +973,9 @@ def _send_email_row(row, grievance):
 		reference_doctype="Grievance",
 		reference_name=grievance.name,
 		communication=communication,
-		delayed=True,
+		# The filing receipt goes out on this worker's commit rather than waiting up to the
+		# scheduler interval for the Email Queue flush; everything else keeps the queue's pacing.
+		delayed=row.event != C.EVENT_SUBMISSION_RECEIVED,
 	)
 	return {"communication": communication}
 
