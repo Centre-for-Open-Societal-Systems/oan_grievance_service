@@ -42,9 +42,10 @@ frappe:
   siteConfig:
     values:
       host_name: https://grievance-service.qa.oanstaging.com
-    # Demo data from openg2p-data oan-seed/grievance. Built and pushed alongside the service image from ci/seed.
+    # Seed data from openg2p-data oan-seed. The image holds the master and demo packs (built from ci/seed); only master is loaded. Add demo to packs to load the demo users and providers.
     seed:
       enabled: true
+      packs: master
       image:
         repository: 379220350808.dkr.ecr.ap-south-1.amazonaws.com/eoan/oan-grievance-service/grievance-seed
 
