@@ -26,7 +26,6 @@ from oan_auth_service.api.utils import (
 	handle_api_errors,
 	page_meta,
 	require_permission,
-	require_role,
 	success_response,
 	validate_request,
 )
@@ -38,16 +37,14 @@ from oan_grievance_service.grievance_masters.doctype.grievance_service_category.
 	pending_rename,
 	queue_rename,
 )
-from oan_grievance_service.permissions import assert_heads_category, is_unrestricted
+from oan_grievance_service.permissions import assert_heads_category, headed_categories, is_unrestricted
 from oan_grievance_service.services import category_assignment, classification
 from oan_grievance_service.services import constants as C
-from oan_grievance_service.services.constants import ADMIN_READ_ROLES, ROLE_DESK_HEAD
 from oan_grievance_service.services.resolvers import new_or_resolved_department, resolve_service_category
 
 route = prefixed("/api/v1")
 
 CATEGORY = "Grievance Service Category"
-DESK_HEAD_READ_ROLES = [*ADMIN_READ_ROLES, ROLE_DESK_HEAD]
 TYPE = "Grievance Type"
 
 NAME_LENGTH = 140
@@ -195,7 +192,7 @@ def _category_records(docs: list) -> list[dict]:
 
 @route("/service-categories", methods=("GET",), summary="List service categories", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance Service Category", "report")
 @validate_request(ListServiceCategories)
 @api_doc(
 	summary="List service categories",
@@ -220,6 +217,8 @@ def list_service_categories(
 	"""
 	params = PageParams(page=page, page_size=page_size)
 	filters = {} if is_active is None else {"is_active": 1 if is_active else 0}
+	# A Desk Head lists only the categories they head; [""] matches nothing.
+	names = headed_categories(frappe.session.user)
 	if has_desk is not None:
 		staffed = set(
 			frappe.get_all(
@@ -229,10 +228,14 @@ def list_service_categories(
 			)
 		)
 		if has_desk:
-			# A category name is never empty, so [""] matches nothing when no desk exists.
-			filters["name"] = ["in", list(staffed) or [""]]
-		elif staffed:
-			filters["name"] = ["not in", list(staffed)]
+			names = staffed if names is None else staffed & set(names)
+		elif names is None:
+			if staffed:
+				filters["name"] = ["not in", list(staffed)]
+		else:
+			names = set(names) - staffed
+	if names is not None:
+		filters["name"] = ["in", sorted(names) or [""]]
 	or_filters = _search(CATEGORY, search, ("category_name", "code"))
 	docs = frappe.get_all(
 		CATEGORY,
@@ -256,7 +259,7 @@ def list_service_categories(
 	"/service-categories/<category>", methods=("GET",), summary="Get a service category", tier="officer-core"
 )
 @handle_api_errors
-@require_role(DESK_HEAD_READ_ROLES)
+@require_permission("Grievance Service Category", "report")
 @validate_request(CategoryRef)
 @api_doc(
 	summary="Get a service category",
@@ -270,7 +273,7 @@ def get_service_category(category: str, **kwargs):
 	"""Return one service category with its departments, SLA and grievance types."""
 	doc = get_category(category)
 	user = frappe.session.user
-	if not set(frappe.get_roles(user)) & set(ADMIN_READ_ROLES):
+	if headed_categories(user) is not None:
 		assert_heads_category(user, doc.name)
 	record = _category_records([doc])[0]
 	record.update(
@@ -514,7 +517,7 @@ def _routing_value(doc, field: str):
 
 @route("/grievance-types", methods=("GET",), summary="List grievance types", tier="officer-core")
 @handle_api_errors
-@require_role(DESK_HEAD_READ_ROLES)
+@require_permission("Grievance Type", "report")
 @validate_request(ListGrievanceTypes)
 @api_doc(
 	summary="List grievance types",
@@ -560,7 +563,7 @@ def list_grievance_types(
 	"/grievance-types/<grievance_type>", methods=("GET",), summary="Get a grievance type", tier="officer-core"
 )
 @handle_api_errors
-@require_role(DESK_HEAD_READ_ROLES)
+@require_permission("Grievance Type", "report")
 @validate_request(TypeRef)
 @api_doc(
 	summary="Get a grievance type",

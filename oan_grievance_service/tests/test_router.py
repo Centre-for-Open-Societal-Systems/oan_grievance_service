@@ -304,7 +304,7 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 		self.assertEqual(res_admin.status_code, 200)
 		data_admin = json.loads(res_admin.get_data(as_text=True))
 		self.assertEqual(data_admin["status"], "success")
-		self.assertNotIn("grievance", data_admin["data"].get("profiles", {}))
+		self.assertEqual(set(data_admin["data"]["profiles"]["grievance"]), {"permissions"})
 
 	def test_timeline_pagination(self):
 		"""Test timeline cursor pagination works for multiple pages without breaking."""

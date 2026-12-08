@@ -13,7 +13,7 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	page_meta,
-	require_role,
+	require_permission,
 	success_response,
 	validate_request,
 )
@@ -21,13 +21,9 @@ from pydantic import BaseModel, Field, field_validator
 
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, blank_to_none
 from oan_grievance_service.services import constants, notifications
-from oan_grievance_service.services.constants import ADMIN_ROLES, ROLE_REVIEW_OFFICER, STAFF_ROLES
 from oan_grievance_service.services.notifications import RECIPIENT_ROLE_LEVEL, RECIPIENT_TYPES
 
 route = prefixed("/api/v1/notification-templates")
-
-# The Review Officer reads the templates and edits none.
-READ_ROLES = STAFF_ROLES | {ROLE_REVIEW_OFFICER}
 
 
 class NotificationTemplateRecord(BaseModel):
@@ -179,7 +175,7 @@ def _to_record(row: dict, role_level_names: dict[str, str]) -> NotificationTempl
 
 @route("", methods=("GET",), summary="List grievance notification templates", tier="officer-core")
 @handle_api_errors
-@require_role(READ_ROLES)
+@require_permission("Notification", "read")
 @validate_request(ListNotificationTemplates)
 @api_doc(
 	summary="List grievance notification templates",
@@ -255,7 +251,7 @@ def list_notification_templates(
 	tier="officer-core",
 )
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Notification", "read")
 @api_doc(
 	summary="Get notification template options and metadata",
 	description="Returns available notification channels, flat recipient targets, active role levels, and allowed template placeholders.",
@@ -306,7 +302,7 @@ def get_notification_template_options(**kwargs):
 	tier="officer-core",
 )
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Notification", "read")
 @api_doc(
 	summary="Get available notification template placeholders",
 	description="Returns the curated list of variables and metadata that can be used in notification templates.",
@@ -324,7 +320,7 @@ def get_notification_placeholders(**kwargs):
 
 @route("/<template>", methods=("GET",), summary="Get a notification template", tier="officer-core")
 @handle_api_errors
-@require_role(READ_ROLES)
+@require_permission("Notification", "read")
 @validate_request(TemplateRef)
 @api_doc(
 	summary="Get a notification template",
@@ -352,7 +348,7 @@ def get_notification_template(template: str, **kwargs):
 
 @route("/<template>", methods=("PATCH",), summary="Update a notification template", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_ROLES)
+@require_permission("Notification", "write")
 @validate_request(UpdateNotificationTemplate, exclude_unset=True)
 @api_doc(
 	summary="Update a notification template",

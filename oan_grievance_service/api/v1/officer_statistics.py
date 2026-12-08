@@ -17,7 +17,7 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	page_meta,
-	require_role,
+	require_permission,
 	success_response,
 	validate_request,
 )
@@ -25,7 +25,6 @@ from pydantic import BaseModel, field_validator
 
 from oan_grievance_service.api.v1._schemas import Body, blank_to_none
 from oan_grievance_service.services import officer_statistics as service
-from oan_grievance_service.services.constants import ADMIN_READ_ROLES
 from oan_grievance_service.services.resolvers import resolve_department
 
 route = prefixed("/api/v1/officers")
@@ -58,7 +57,7 @@ class ListOfficerStatistics(PageParams, Body):
 
 @route("/statistics", methods=("GET",), summary="List officer statistics", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance RBAC Assignment", "report")
 @validate_request(ListOfficerStatistics)
 @api_doc(
 	summary="List officer statistics",

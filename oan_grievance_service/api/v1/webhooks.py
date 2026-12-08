@@ -9,7 +9,12 @@ from datetime import datetime
 
 from frappe import _
 from oan_auth_service.api.router import prefixed
-from oan_auth_service.api.utils import handle_api_errors, require_role, success_response, validate_request
+from oan_auth_service.api.utils import (
+	handle_api_errors,
+	require_permission,
+	success_response,
+	validate_request,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 from oan_grievance_service.api.v1._options import public_status
@@ -21,8 +26,6 @@ from oan_grievance_service.services import intake
 from oan_grievance_service.services import ticket_number as tn
 
 route = prefixed("/api/v1")
-
-IVR_ROLES = [C.ROLE_SUBMITTER, C.ROLE_ADMIN, "System Manager", "Administrator"]
 
 
 class IvrGrievanceRequest(BaseModel):
@@ -61,13 +64,12 @@ class IvrGrievanceRequest(BaseModel):
 	summary="File a grievance for an IVR caller from their phone number",
 	tier="ivr-webhooks",
 	auth="api_key",
-	roles=IVR_ROLES,
 	security="GatewayKeyAuth",
 	request_types=("application/json", "multipart/form-data"),
 )
 @validate_request(IvrGrievanceRequest)
 @handle_api_errors
-@require_role(IVR_ROLES)
+@require_permission("Grievance", "create")
 def ivr_grievance(**kwargs):
 	"""Send JSON, or multipart/form-data to attach the call's audio (MP3, up to 10 MB).
 

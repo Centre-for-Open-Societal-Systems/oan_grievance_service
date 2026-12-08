@@ -21,7 +21,6 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	require_permission,
-	require_role,
 	success_response,
 	to_tz_aware_iso,
 	validate_request,
@@ -34,7 +33,6 @@ from oan_grievance_service.grievance_sla.doctype.grievance_deferral_policy.griev
 	max_deferral_days,
 	requires_supervisor_approval,
 )
-from oan_grievance_service.services.constants import ADMIN_READ_ROLES
 
 route = prefixed("/api/v1")
 
@@ -85,7 +83,7 @@ def _policy_data() -> dict:
 
 @route("/sla-policy", methods=("GET",), summary="Get the global SLA policy", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance Deferral Policy", "report")
 @api_doc(
 	summary="Get the global SLA policy",
 	description="The installation-wide SLA settings: the most days one deferral may add, and whether a "

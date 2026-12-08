@@ -27,7 +27,6 @@ from oan_auth_service.api.utils import (
 	handle_api_errors,
 	page_meta,
 	require_permission,
-	require_role,
 	success_response,
 	to_tz_aware_iso,
 	validate_request,
@@ -37,7 +36,6 @@ from pydantic import BaseModel, Field, field_validator
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, blank_to_none
 from oan_grievance_service.services import classification
 from oan_grievance_service.services.administrative_area import external_area_ids
-from oan_grievance_service.services.constants import ADMIN_READ_ROLES
 from oan_grievance_service.services.resolvers import resolve_administrative_area, resolve_service_category
 
 route = prefixed("/api/v1/sla-rules")
@@ -349,7 +347,7 @@ def _list_filters(
 
 @route("", methods=("GET",), summary="List SLA rules", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance SLA Rule", "report")
 @validate_request(ListSlaRules)
 @api_doc(
 	summary="List SLA rules",
@@ -406,7 +404,7 @@ CLUSTER_NOTE = (
 
 @route("/clusters", methods=("GET",), summary="List SLA rule clusters", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance SLA Rule", "report")
 @validate_request(ListSlaRuleClusters)
 @api_doc(
 	summary="List SLA rule clusters",
@@ -543,7 +541,7 @@ def delete_cluster(rule_id: str, **kwargs):
 
 @route("/<rule_id>", methods=("GET",), summary="Get an SLA rule", tier="officer-core")
 @handle_api_errors
-@require_role(ADMIN_READ_ROLES)
+@require_permission("Grievance SLA Rule", "report")
 @validate_request(RuleRef)
 @api_doc(
 	summary="Get an SLA rule",

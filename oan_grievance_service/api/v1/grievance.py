@@ -20,7 +20,6 @@ from oan_auth_service.api.utils import (
 	page_meta,
 	parse_multi_value,
 	require_permission,
-	require_role,
 	success_response,
 	to_tz_aware_iso,
 	validate_request,
@@ -1925,7 +1924,7 @@ def _change_response(doc, req, applied_message, pending_message, **extra):
 )
 @validate_request(ReassignGrievanceRequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def reassign(
 	ticket_number: str,
 	target_department: str | None = None,
@@ -2013,7 +2012,7 @@ def _record_case_event(doc, changes, body, event):
 )
 @validate_request(ExternalReferralRequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def external_referral(
 	ticket_number: str,
 	office: str | None = None,
@@ -2070,7 +2069,7 @@ def external_referral(
 )
 @validate_request(FieldVisitRequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def field_visit(ticket_number: str, visit_date: str, place: str, evidence: str | None = None, **kwargs):
 	"""Record a planned field visit and tell the submitter the date, place and evidence (N3).
 
@@ -2137,7 +2136,7 @@ def decide_reassignment(ticket_number: str, decision: str, note: str | None = No
 )
 @validate_request(DeferSLARequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def defer_sla(
 	ticket_number: str,
 	additional_days: int,
@@ -2207,7 +2206,7 @@ def decide_deferral(ticket_number: str, decision: str, note: str | None = None, 
 )
 @validate_request(ConfirmDuplicateRequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def confirm_duplicate(ticket_number: str, main_ticket: str | None = None, note: str | None = None, **kwargs):
 	"""An officer rules the case is a duplicate of `main_ticket`.
 
@@ -2245,7 +2244,7 @@ def confirm_duplicate(ticket_number: str, main_ticket: str | None = None, note: 
 )
 @validate_request(DismissDuplicateRequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def dismiss_duplicate(ticket_number: str, note: str | None = None, **kwargs):
 	"""An officer rules the flag is wrong. The case stays a normal one."""
 	doc = _load(ticket_number, ptype="write")
@@ -2269,7 +2268,7 @@ def dismiss_duplicate(ticket_number: str, note: str | None = None, **kwargs):
 )
 @validate_request(ResponseTemplatesRequest)
 @handle_api_errors
-@require_role(STAFF_ROLES)
+@require_permission("Grievance Change Request", "create")
 def response_templates(ticket_number: str, action: str, service_category: str | None = None, **kwargs):
 	"""Active templates for workflow `action` that fit the case's department and category,
 	most specific first, rendered with the case's details for the officer to edit."""

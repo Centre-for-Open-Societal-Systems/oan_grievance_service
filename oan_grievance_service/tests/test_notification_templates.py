@@ -413,3 +413,27 @@ class TestNotificationTemplatesAPI(FrappeTestCase):
 		self.assertEqual(template_sub["recipient_type"], "Submitter")
 		self.assertIsNone(template_sub["role_level"])
 		self.assertEqual(template_sub["recipient_id"], "submitter")
+
+
+class TestNotificationPermissions(FrappeTestCase):
+	def _user_with(self, role):
+		email = f"perm-{frappe.generate_hash(length=6)}@example.com"
+		user = frappe.get_doc(
+			{"doctype": "User", "email": email, "first_name": "Perm", "send_welcome_email": 0}
+		)
+		user.append("roles", {"role": role})
+		user.insert(ignore_permissions=True)
+		return user.name
+
+	def test_officer_reads_templates_but_cannot_edit(self):
+		user = self._user_with("Grievance Officer")
+		self.assertTrue(frappe.has_permission("Notification", "read", user=user))
+		self.assertFalse(frappe.has_permission("Notification", "write", user=user))
+
+	def test_admin_edits_templates(self):
+		user = self._user_with("Grievance Admin")
+		self.assertTrue(frappe.has_permission("Notification", "write", user=user))
+
+	def test_submitter_has_no_template_access(self):
+		user = self._user_with("Grievance Submitter")
+		self.assertFalse(frappe.has_permission("Notification", "read", user=user))
