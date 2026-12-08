@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.utils import add_to_date
-from frappe.utils.password import get_decrypted_password
+from frappe.utils.password import get_decrypted_password, remove_encrypted_password
 
 from oan_grievance_service import permissions
 from oan_grievance_service.api.v1 import _case_view as case_view
@@ -21,8 +21,8 @@ from oan_grievance_service.api.v1 import grievance as grievance_api
 from oan_grievance_service.grievance_management.doctype.grievance_timeline.grievance_timeline import (
 	GrievanceTimeline,
 )
+from oan_grievance_service.services import classification, guest_access, notifications
 from oan_grievance_service.services import constants as C
-from oan_grievance_service.services import guest_access, notifications
 from oan_grievance_service.services import ticket_number as tn
 from oan_grievance_service.setup.install import seed_notifications
 from oan_grievance_service.tests.fixtures import a_grievance, a_submitter_type, a_user_with_role
@@ -312,11 +312,42 @@ class TestIssuing(GuestAccessFixture):
 			case = self.submit()
 		self.assertTrue(frappe.db.exists("Grievance", case.name))
 
-	def test_the_status_pin_is_left_as_it_is(self):
-		"""Q1 is open: the case keeps its encrypted status PIN beside the hashed link PIN."""
+	def filing_rows(self, case):
+		return frappe.get_all(
+			"Grievance Notification Log",
+			filters={"grievance": case.name, "event": C.EVENT_SUBMISSION_RECEIVED},
+			pluck="channel",
+		)
+
+	def test_the_link_opens_with_the_status_pin_the_only_pin_there_is(self):
 		case = self.submit()
-		self.assertTrue(frappe.get_doc("Grievance", case.name).get_password("status_pin"))
-		self.assertTrue(self.access(case))
+		token, pin = self.pending(case).split(":", 1)
+		self.assertEqual(pin, classification.pin_of(case))
+		self.assertEqual(pin, self.filed["status_pin"])
+		self.assertEqual(self.verify(case, token, pin)[0], 200)
+
+	def test_a_case_with_no_status_pin_is_given_one_and_keeps_it(self):
+		case = self.an_open_case()
+		remove_encrypted_password("Grievance", case.name, "status_pin")
+		case.db_set("status_pin", None, update_modified=False)
+		_token, pin = self.issued(case)
+		case = frappe.get_doc("Grievance", case.name)
+		self.assertEqual(classification.pin_of(case), pin)
+		case.save(ignore_permissions=True)
+		self.assertEqual(classification.pin_of(case), pin)
+
+	def test_the_link_message_replaces_the_acknowledgement(self):
+		case = self.submit(contact_email="farmer@example.com")
+		self.assertEqual(sorted(row.channel for row in self.link_rows(case)), ["Email", "SMS"])
+		self.assertFalse({"Email", "SMS"} & set(self.filing_rows(case)))
+
+	def test_a_named_sensitive_case_keeps_its_acknowledgement(self):
+		self.assertIn("SMS", self.filing_rows(self.submit(is_anonymous=False)))
+
+	def test_the_acknowledgement_still_goes_when_no_link_can_be_issued(self):
+		with patch.dict(frappe.conf, {"guest_access_pepper": ""}):
+			case = self.submit()
+		self.assertIn("SMS", self.filing_rows(case))
 
 	def test_the_filing_answer_shows_the_link_and_pin_to_a_self_filer_when_switched_on(self):
 		"""Temporary, while SMS and email are not delivering (guest_access_show_on_submit)."""
@@ -426,6 +457,7 @@ class TestReclassification(GuestAccessFixture):
 		case = self.a_voice_note_case()
 		self.reassign(case, self.sensitive_type)
 		token, pin = self.pending(case).split(":", 1)
+		self.assertEqual(pin, classification.pin_of(frappe.get_doc("Grievance", case.name)))
 		self.assertEqual(self.verify(case, token, pin)[0], 200)
 
 	def test_an_approved_reassignment_request_issues_it_too(self):

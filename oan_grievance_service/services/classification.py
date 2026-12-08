@@ -38,6 +38,7 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.utils import getdate, now_datetime
+from frappe.utils.password import set_encrypted_password
 
 from oan_grievance_service.services import constants as C
 
@@ -392,6 +393,19 @@ def issue_pin(doc) -> None:
 		doc.status_pin = new_pin()
 	elif not pin_of(doc):
 		doc.status_pin = new_pin()
+
+
+def ensure_pin(doc) -> str:
+	"""The status PIN of a saved sensitive case, given one first if it has none."""
+	pin = pin_of(doc)
+	if pin:
+		return pin
+	pin = new_pin()
+	set_encrypted_password("Grievance", doc.name, pin, "status_pin")
+	# Not `save`: this runs from the case's own `on_update`. The dummy value keeps a later save
+	# from removing the stored PIN.
+	doc.db_set("status_pin", "*" * len(pin), update_modified=False)
+	return pin
 
 
 def pin_of(doc) -> str | None:

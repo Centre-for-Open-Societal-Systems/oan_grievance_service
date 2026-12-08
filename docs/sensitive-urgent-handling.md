@@ -141,6 +141,8 @@ A **Kebele-level officer** is a user whose every active desk seat has, on the of
 
 A sensitive case gets a random six digit PIN at filing, stored encrypted on the **Grievance** itself, not on the Grievance Submitter Profile: the profile is a lasting identity that desk officers can read, and the PIN is a claim check for one case, so keeping it on the case keeps one complaint's PIN from opening another. Whoever files the case gets it in the submit response (`status_pin`), so a submitter without a phone has it, and a development agent or administrator filing on someone's behalf can read it out to them. The submitter also gets it by message.
 
+It is the only PIN a submitter has. A sensitive anonymous case also gets an access link (STG-518), and that link opens with this same PIN. At filing, the link message (reference, link and PIN) replaces the acknowledgement on each channel it goes out on, so the submitter gets one message. Where no link can be issued, the acknowledgement goes as above. Later messages repeat the PIN but not the link, whose token is not kept once sent.
+
 The PIN is never stored in clear by this app. The Grievance Notification Log, which officers can read, holds the message with the PIN masked (`Grievance <reference>. PIN: ******`), and so does the Communication an email leaves on the case. The PIN is put back only into the text that leaves the system (`notifications._outbound_message`): the SMS, the email and the submitter's own in-app alert. The gateway's own records (SMS Log, Email Queue) are System Manager only. The PIN is recoverable server-side by design, since every message carries it. A PIN status check endpoint is not part of this ticket (CR-16).
 
 ## Officer view

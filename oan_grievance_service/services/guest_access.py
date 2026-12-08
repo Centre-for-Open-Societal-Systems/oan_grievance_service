@@ -1,6 +1,7 @@
 """Link-and-PIN access to a sensitive anonymous case (STG-518).
 
-The submitter of a sensitive anonymous case is sent, once, a link and a PIN. With both they open
+The submitter of a sensitive anonymous case is sent, once, a link and a PIN. The PIN is the case's
+status PIN (`classification`), so a submitter only ever has one. With both they open
 that one case, without signing in, for as long as it is not closed. Who they are does not matter:
 a submitter with a login gets the link too, and can still sign in.
 
@@ -8,7 +9,8 @@ What is kept, and where:
 
 - `Grievance Guest Access`, one row per case: an HMAC-SHA256 of the link's token and a salted
   PBKDF2 of the PIN, both keyed with a pepper from site_config (`guest_access_pepper`), so a copy
-  of the database alone cannot test a 6-digit PIN. Neither value can be read back.
+  of the database alone cannot test a 6-digit PIN against it. Neither hash can be read back; the
+  PIN is also held encrypted on the Grievance, for the messages that repeat it.
 - `pending_secret` (a Password field, so encrypted) holds the token and PIN only until the
   message carrying them has gone; `clear_pending_secret_when_sent` then removes it.
 - The Grievance Notification Log holds the message masked; `outbound_text` puts the link and PIN
@@ -77,7 +79,6 @@ CODE_NOT_CONFIGURED = "GUEST_ACCESS_UNAVAILABLE"
 class Settings:
 	pepper: str | None
 	base_url: str | None
-	pin_length: int
 	max_attempts: int
 	lock_minutes: int
 	verify_ip_limit: int
@@ -95,14 +96,12 @@ def settings() -> Settings:
 	`guest_access_pepper` (a long random secret) and `guest_access_base_url` (the portal's origin,
 	e.g. https://grievance.example.org) have no default: without them no link is issued and
 	verification refuses everything. Every other value is a PLACEHOLDER until product decides it:
-	PIN length and lockout (Q3), and the rate limits.
+	lockout (Q3), and the rate limits.
 	"""
 	conf = frappe.conf
 	return Settings(
 		pepper=conf.get("guest_access_pepper") or None,
 		base_url=(conf.get("guest_access_base_url") or "").strip().rstrip("/") or None,
-		# PLACEHOLDER (Q3): the status PIN's length.
-		pin_length=cint(conf.get("guest_access_pin_length")) or classification.PIN_LENGTH,
 		# PLACEHOLDER (Q3): wrong PINs in a row before the link locks, and for how long.
 		max_attempts=cint(conf.get("guest_access_max_attempts")) or 5,
 		lock_minutes=cint(conf.get("guest_access_lock_minutes")) or 15,
@@ -220,7 +219,7 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 		return None
 
 	token = secrets.token_urlsafe(TOKEN_BYTES)
-	pin = classification.new_pin(conf.pin_length)
+	pin = classification.ensure_pin(grievance)
 	access = frappe.get_doc(
 		{
 			"doctype": ACCESS,
@@ -248,9 +247,20 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 	return access.name
 
 
-def issue_on_filing(grievance) -> None:
-	"""`issue_for` at filing, which it must never break: a failure is logged and the case stands."""
-	_issue_without_failing(grievance, SOURCE_FILING)
+def issue_on_filing(grievance) -> set[str]:
+	"""`issue_for` at filing, which it must never break: a failure is logged and the case stands.
+
+	Returns the channels the link message was queued on, so the filing sends nothing else there.
+	"""
+	if not _issue_without_failing(grievance, SOURCE_FILING):
+		return set()
+	return set(
+		frappe.get_all(
+			NOTIFICATION_LOG,
+			filters={"grievance": grievance.name, "event": EVENT_FOR_SOURCE[SOURCE_FILING]},
+			pluck="channel",
+		)
+	)
 
 
 def issue_on_reclassification(grievance) -> None:
