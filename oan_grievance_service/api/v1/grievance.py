@@ -1240,7 +1240,7 @@ def submit(**kwargs):
 		sensitive_receipt["status_pin"] = classification.pin_of(doc)
 	if classification.has_pin(doc) and not doc.assisted_by_officer:
 		# TEMPORARY (STG-518), while SMS and email are not delivering: the link and PIN are shown
-		# once to the submitter who filed for themselves. Off unless `guest_access_show_on_submit`.
+		# once to the submitter who filed for themselves. Off unless Grievance Settings turns it on.
 		from oan_grievance_service.services import guest_access
 
 		shown_link = guest_access.link_for_display(doc)

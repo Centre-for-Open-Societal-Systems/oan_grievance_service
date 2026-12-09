@@ -21,8 +21,10 @@ Viewing is read-only and stateless: every view sends the ticket, token and PIN a
 checks them, and the route answers with that one case. There is no session to keep, no guest
 user and no permission layer: the verified case is the only one the route ever reads.
 
-Undecided product values (Q2, Q3, Q8) are read from site_config with placeholder defaults, in
-`settings()` and `link_ending_states()`, so each is one place to change.
+Settings (STG-535): the pepper is read from site_config only, so it is never stored in the
+database that holds the hashes it keys. Everything else is on Grievance Settings, in the "Guest
+Access Link" section, which only a System Manager can change; `settings()`,
+`link_ending_states()` and `shown_on_submit()` read it.
 """
 
 import hashlib
@@ -78,6 +80,19 @@ CODE_LOCKED = "GUEST_ACCESS_LOCKED"
 CODE_CLOSED = "GUEST_ACCESS_CLOSED"
 CODE_NOT_CONFIGURED = "GUEST_ACCESS_UNAVAILABLE"
 
+SETTINGS_DOCTYPE = "Grievance Settings"
+# The one setting kept in site_config: the secret that keys the token and PIN hashes.
+PEPPER_KEY = "guest_access_pepper"
+# Settings attribute -> (Grievance Settings field, default). The defaults match the doctype's.
+INT_SETTINGS = {
+	"max_attempts": ("guest_access_max_attempts", 5),
+	"lock_minutes": ("guest_access_lock_minutes", 15),
+	"verify_ip_limit": ("guest_access_verify_ip_limit", 60),
+	"verify_ticket_limit": ("guest_access_verify_ticket_limit", 30),
+	"verify_window_seconds": ("guest_access_verify_window_seconds", 15 * 60),
+}
+DEFAULT_ENDING_STATES = (C.STATE_CLOSED,)
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -94,38 +109,41 @@ class Settings:
 		return bool(self.pepper and self.base_url)
 
 
-def settings() -> Settings:
-	"""The feature's settings, from site_config.
+def _stored():
+	"""Grievance Settings, from the document cache: a save clears it, so a change applies at once."""
+	return frappe.get_cached_doc(SETTINGS_DOCTYPE)
 
-	`guest_access_pepper` (a long random secret) and `guest_access_base_url` (the portal's origin,
+
+def settings() -> Settings:
+	"""The feature's settings: the pepper from site_config, the rest from Grievance Settings.
+
+	`guest_access_pepper` (a long random secret) and the Portal Base URL (the portal's origin,
 	e.g. https://grievance.example.org) have no default: without them no link is issued and
-	verification refuses everything. Every other value is a PLACEHOLDER until product decides it:
-	lockout (Q3), and the rate limits.
+	verification refuses everything. The numbers fall back to the field defaults when a site has
+	none stored, which is only before the migrate patch has run.
 	"""
-	conf = frappe.conf
+	stored = _stored()
 	return Settings(
-		pepper=conf.get("guest_access_pepper") or None,
-		base_url=(conf.get("guest_access_base_url") or "").strip().rstrip("/") or None,
-		# PLACEHOLDER (Q3): wrong PINs in a row before the link locks, and for how long.
-		max_attempts=cint(conf.get("guest_access_max_attempts")) or 5,
-		lock_minutes=cint(conf.get("guest_access_lock_minutes")) or 15,
-		# PLACEHOLDER: views per client address, and PIN checks per ticket, per window. A view
-		# sends the PIN again each time, so these allow for a submitter reloading the page.
-		verify_ip_limit=cint(conf.get("guest_access_verify_ip_limit")) or 60,
-		verify_ticket_limit=cint(conf.get("guest_access_verify_ticket_limit")) or 30,
-		verify_window_seconds=cint(conf.get("guest_access_verify_window_seconds")) or 15 * 60,
+		pepper=frappe.conf.get(PEPPER_KEY) or None,
+		base_url=(stored.get("guest_access_base_url") or "").strip().rstrip("/") or None,
+		**{
+			attribute: cint(stored.get(fieldname)) or default
+			for attribute, (fieldname, default) in INT_SETTINGS.items()
+		},
 	)
 
 
-def link_ending_states() -> tuple[str, ...]:
-	"""The case states in which the link and PIN stop working.
+def parse_states(text: str | None) -> tuple[str, ...]:
+	"""The statuses in the Link Stops Working In field: one per line, blank lines ignored."""
+	return tuple(line.strip() for line in (text or "").splitlines() if line.strip())
 
-	PLACEHOLDER (Q2): Closed only, the safest reading of "until the grievance is closed". Closed
-	has no outbound transition, so the reopen question does not arise for it. A site may list
-	others (Rejected, Duplicate) in `guest_access_ending_states`.
+
+def link_ending_states() -> tuple[str, ...]:
+	"""The case states in which the link and PIN stop working: Closed unless Grievance Settings says otherwise.
+
+	Closed has no outbound transition, so the reopen question does not arise for it.
 	"""
-	configured = frappe.conf.get("guest_access_ending_states")
-	return tuple(configured) if configured else (C.STATE_CLOSED,)
+	return parse_states(_stored().get("guest_access_ending_states")) or DEFAULT_ENDING_STATES
 
 
 def link_has_ended(grievance) -> bool:
@@ -230,8 +248,8 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> list:
 			missing=[
 				key
 				for key, value in (
-					("guest_access_pepper", conf.pepper),
-					("guest_access_base_url", conf.base_url),
+					(f"site_config {PEPPER_KEY}", conf.pepper),
+					(f"{SETTINGS_DOCTYPE} guest_access_base_url", conf.base_url),
 				)
 				if not value
 			],
@@ -324,10 +342,10 @@ def _access_name(grievance_name: str) -> str | None:
 def shown_on_submit() -> bool:
 	"""TEMPORARY, until SMS and email are delivering: whether the filing answer shows the link and PIN.
 
-	Off unless site_config sets `guest_access_show_on_submit`. Turning it off again, once the
-	messages arrive, is the whole removal on this side.
+	Off unless Grievance Settings turns on "Show Link and PIN on the Submit Screen". Turning it off
+	again, once the messages arrive, is the whole removal on this side.
 	"""
-	return sbool(frappe.conf.get("guest_access_show_on_submit"))
+	return bool(cint(_stored().get("guest_access_show_on_submit")))
 
 
 def link_for_display(grievance) -> dict | None:

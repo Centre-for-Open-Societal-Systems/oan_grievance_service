@@ -384,10 +384,17 @@ The token lifetime, password reset and registration role settings can also be se
 
 **Optional, `oan_grievance_service`**
 
-| Key                     | Default | Effect                                           |
-| ----------------------- | ------- | ------------------------------------------------ |
-| `grievance_clamav_host` | unset   | ClamAV daemon host. **Unset disables scanning.** |
-| `grievance_clamav_port` | `3310`  | ClamAV daemon port                               |
+| Key                     | Default | Effect                                                                              |
+| ----------------------- | ------- | ----------------------------------------------------------------------------------- |
+| `grievance_clamav_host` | unset   | ClamAV daemon host. **Unset disables scanning.**                                    |
+| `grievance_clamav_port` | `3310`  | ClamAV daemon port                                                                  |
+| `guest_access_pepper`   | unset   | Secret for the access link's token and PIN hashes. **Unset means no link is sent.** |
+
+The other access link settings (portal base URL, lockout, rate limits, the statuses in which the
+link stops working, the temporary submit-screen display) are not site config keys. A System Manager
+sets them in the **Guest Access Link** section of **Grievance Settings**. `migrate` carries over
+any `guest_access_*` value already in `site_config.json`. See
+[docs/sensitive-urgent-handling.md](docs/sensitive-urgent-handling.md#access-link-settings).
 
 Automatic escalation and the change-request wait are no longer site config keys. Set them on
 **Grievance Settings**. `migrate` carries over any value already in `site_config.json`.

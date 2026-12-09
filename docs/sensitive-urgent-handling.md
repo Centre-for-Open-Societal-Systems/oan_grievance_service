@@ -145,6 +145,30 @@ It is the only PIN a submitter has. Sensitive and anonymous cases follow one pro
 
 The PIN is never stored in clear by this app. The Grievance Notification Log, which officers can read, holds the message with the PIN masked (`Grievance <reference>. PIN: ******`), and so does the Communication an email leaves on the case. The PIN is put back only into the text that leaves the system (`notifications._outbound_message`): the SMS, the email and the submitter's own in-app alert. The gateway's own records (SMS Log, Email Queue) are System Manager only. The PIN is recoverable server-side by design, since every message carries it. A PIN status check endpoint is not part of this ticket (CR-16).
 
+### Access link settings
+
+The link is configured in two places (STG-535):
+
+- **site_config:** only `guest_access_pepper`, a long random secret that keys the hashes of the link token and the PIN. It stays out of the database that holds those hashes, so a copy of the database alone cannot test a PIN. Set it with `bench --site <site> set-config guest_access_pepper "<secret>"`. Changing it invalidates every link already sent.
+- **Grievance Settings, "Guest Access Link" section:** everything else. Only a System Manager can change it. A Grievance Admin can read it, and a Grievance Officer does not see it. A saved change applies at once, with no restart.
+
+| Field (name)                                                           | Default | Meaning                                                              |
+| ---------------------------------------------------------------------- | ------- | -------------------------------------------------------------------- |
+| Portal Base URL (`guest_access_base_url`)                              | empty   | Portal address used in the link. While empty, no link is issued      |
+| Wrong PINs Before Lock (`guest_access_max_attempts`)                   | 5       | Wrong PINs in a row before the link locks                            |
+| Lock Duration (Minutes) (`guest_access_lock_minutes`)                  | 15      | How long the link stays locked                                       |
+| Views per Client Address (`guest_access_verify_ip_limit`)              | 60      | Views allowed per client address per window                          |
+| PIN Checks per Case (`guest_access_verify_ticket_limit`)               | 30      | PIN checks allowed per case per window                               |
+| Rate Limit Window (Seconds) (`guest_access_verify_window_seconds`)     | 900     | The rate limit window                                                |
+| Link Stops Working In (`guest_access_ending_states`)                   | Closed  | Case statuses in which the link stops working, one per line          |
+| Show Link and PIN on the Submit Screen (`guest_access_show_on_submit`) | off     | Temporary: shows the link and PIN to a self-filer right after filing |
+
+Numbers must be at least 1, and each status must be one of the Grievance Workflow's. Without the pepper or the base URL, no link is issued and the view refuses every request (`GUEST_ACCESS_UNAVAILABLE`).
+
+**Helm.** The `oan-grievance-service` chart generates the pepper once as Secret `oan-grievance-guest-access-pepper`, keeps it across upgrades, and writes it into site_config (`frappe.siteConfig.secretValues`). Its site-settings Job sets the Portal Base URL to `https://grievance.<global.baseDomain>` (values `guestAccess`, `setup/site_settings.sync_guest_access`) and leaves the other fields to Desk. A field added to `guestAccess` is overwritten on every upgrade, so set one there only on purpose, for example `guest_access_show_on_submit: 1` on dev.
+
+**Upgrading.** These settings used to be site_config keys of the same names. `migrate` (patch `move_guest_access_settings_from_site_config`) copies any value a site had into Grievance Settings. A status the workflow does not have is dropped. After that the old keys are not read and can be removed from `site_config.json`. Keep `guest_access_pepper`.
+
 ## Officer view
 
 `GET /api/v1/grievances` rows and the case (`timeline`, `current_state`) carry `is_sensitive`, `handling_class` and `priority` for staff only. A submitter is sent none of them.
