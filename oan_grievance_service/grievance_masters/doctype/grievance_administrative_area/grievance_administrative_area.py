@@ -305,8 +305,6 @@ def search_areas(parents=None, level_name=None, search=None, limit=100) -> list[
 		for sp in subtree_parents:
 			parent_conditions.append((Area.lft > sp.lft) & (Area.rgt < sp.rgt))
 		if parent_conditions:
-			from pypika import Criterion
-
 			query = query.where(Criterion.any(parent_conditions))
 	elif not search and not level_name:
 		query = query.where(Area.level_name == "Region")
