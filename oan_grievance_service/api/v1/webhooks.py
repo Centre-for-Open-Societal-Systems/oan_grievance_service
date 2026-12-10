@@ -10,6 +10,7 @@ from datetime import datetime
 from frappe import _
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
+	api_doc,
 	handle_api_errors,
 	require_permission,
 	success_response,
@@ -68,6 +69,7 @@ class IvrGrievanceRequest(BaseModel):
 	request_types=("application/json", "multipart/form-data"),
 )
 @validate_request(IvrGrievanceRequest)
+@api_doc(summary="File a grievance for an IVR caller from their phone number", tags=["Webhooks"])
 @handle_api_errors
 @require_permission("Grievance", "create")
 def ivr_grievance(**kwargs):
