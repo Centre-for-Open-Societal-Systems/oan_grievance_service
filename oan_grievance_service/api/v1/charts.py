@@ -35,6 +35,7 @@ from frappe.utils import getdate, now_datetime
 from oan_auth_service.api import operational_log as oplog
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
+	api_doc,
 	check_rate_limit,
 	error_response,
 	handle_api_errors,
@@ -216,6 +217,7 @@ def _is_admin():
 	# Transitional: JWT only once API-key callers have moved.
 	auth=("jwt", "api_key"),
 )
+@api_doc(summary="Dashboard charts (Grievance Admin, Grievance Officer)", tags=["Dashboard Charts"])
 @handle_api_errors
 @require_permission("Grievance", "report")
 def get_charts(charts: str | None = None, **kwargs):
