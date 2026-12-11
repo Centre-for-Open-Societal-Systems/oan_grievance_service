@@ -127,7 +127,7 @@ Enforced on the server, never only in the portal.
 
 | Rule                                     | Where it is enforced                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Anonymous filing                         | unchanged: `is_anonymous` works on every type, and a sensitive case still keeps the submitter's profile link for the submitter's own access                                                                                                                                                                                                                                                                              |
+| Anonymous filing                         | `is_anonymous` works on every type, and a sensitive case still keeps the submitter's profile link for the submitter's own access. An anonymous case of any type gets a PIN and an access link, as a sensitive one does (STG-534)                                                                                                                                                                                         |
 | Bypass the Kebele                        | routing never picks an officer whose seat on the desk is at Kebele level or below (`routing.pick_officer_by_strategy`); escalation never lands on one (`sla.escalate`); a reassignment to a sensitive type neither keeps nor picks one (`reassignment.resolve` reads the type the case moves to); an assignee that is one is refused, also when the case has just become sensitive (`Grievance.guard_assignee_has_desk`) |
 | Kebele officers never see them           | `permissions.grievance_query_conditions` and `has_grievance_permission`, so the list, the case, the timeline, attachments and export all refuse. Dashboard figures are counts, not cases                                                                                                                                                                                                                                 |
 | Not through whoever filed it for someone | a development agent who filed a sensitive case for a farmer does not keep access afterwards: the case is reached through the submitter's own profile, or the account that filed it for itself. The submit response gives someone filing on the submitter's behalf the PIN, but only the submitter's view of the case                                                                                                     |
@@ -141,7 +141,33 @@ A **Kebele-level officer** is a user whose every active desk seat has, on the of
 
 A sensitive case gets a random six digit PIN at filing, stored encrypted on the **Grievance** itself, not on the Grievance Submitter Profile: the profile is a lasting identity that desk officers can read, and the PIN is a claim check for one case, so keeping it on the case keeps one complaint's PIN from opening another. Whoever files the case gets it in the submit response (`status_pin`), so a submitter without a phone has it, and a development agent or administrator filing on someone's behalf can read it out to them. The submitter also gets it by message.
 
+It is the only PIN a submitter has. Sensitive and anonymous cases follow one process: an anonymous case gets a PIN too, even of an ordinary type, and every sensitive or anonymous case with a mobile number or email address gets an access link (STG-518, STG-534) that opens with this same PIN. At filing, the link message (reference, link and PIN) replaces the acknowledgement on each channel it goes out on, so the submitter gets one message. Where no link can be issued, the acknowledgement goes as above. Later messages repeat the PIN but not the link, whose token is not kept once sent.
+
 The PIN is never stored in clear by this app. The Grievance Notification Log, which officers can read, holds the message with the PIN masked (`Grievance <reference>. PIN: ******`), and so does the Communication an email leaves on the case. The PIN is put back only into the text that leaves the system (`notifications._outbound_message`): the SMS, the email and the submitter's own in-app alert. The gateway's own records (SMS Log, Email Queue) are System Manager only. The PIN is recoverable server-side by design, since every message carries it. A PIN status check endpoint is not part of this ticket (CR-16).
+
+### Access link settings
+
+The link is configured in two places (STG-535):
+
+- **site_config:** only `guest_access_pepper`, a long random secret that keys the hashes of the link token and the PIN. It stays out of the database that holds those hashes, so a copy of the database alone cannot test a PIN. Set it with `bench --site <site> set-config guest_access_pepper "<secret>"`. Changing it invalidates every link already sent.
+- **Grievance Settings, "Guest Access Link" section:** everything else. Only a System Manager can change it. A Grievance Admin can read it, and a Grievance Officer does not see it. A saved change applies at once, with no restart.
+
+| Field (name)                                                           | Default | Meaning                                                              |
+| ---------------------------------------------------------------------- | ------- | -------------------------------------------------------------------- |
+| Portal Base URL (`guest_access_base_url`)                              | empty   | Portal address used in the link. While empty, no link is issued      |
+| Wrong PINs Before Lock (`guest_access_max_attempts`)                   | 5       | Wrong PINs in a row before the link locks                            |
+| Lock Duration (Minutes) (`guest_access_lock_minutes`)                  | 15      | How long the link stays locked                                       |
+| Views per Client Address (`guest_access_verify_ip_limit`)              | 60      | Views allowed per client address per window                          |
+| PIN Checks per Case (`guest_access_verify_ticket_limit`)               | 30      | PIN checks allowed per case per window                               |
+| Rate Limit Window (Seconds) (`guest_access_verify_window_seconds`)     | 900     | The rate limit window                                                |
+| Link Stops Working In (`guest_access_ending_states`)                   | Closed  | Case statuses in which the link stops working, one per line          |
+| Show Link and PIN on the Submit Screen (`guest_access_show_on_submit`) | off     | Temporary: shows the link and PIN to a self-filer right after filing |
+
+Numbers must be at least 1, and each status must be one of the Grievance Workflow's. Without the pepper or the base URL, no link is issued and the view refuses every request (`GUEST_ACCESS_UNAVAILABLE`).
+
+**Helm.** The `oan-grievance-service` chart generates the pepper once as Secret `oan-grievance-guest-access-pepper`, keeps it across upgrades, and writes it into site_config (`frappe.siteConfig.secretValues`). Its site-settings Job sets the Portal Base URL to `https://grievance.<global.baseDomain>` (values `guestAccess`, `setup/site_settings.sync_guest_access`) and leaves the other fields to Desk. A field added to `guestAccess` is overwritten on every upgrade, so set one there only on purpose, for example `guest_access_show_on_submit: 1` on dev.
+
+**Upgrading.** These settings used to be site_config keys of the same names. `migrate` (patch `move_guest_access_settings_from_site_config`) copies any value a site had into Grievance Settings. A status the workflow does not have is dropped. After that the old keys are not read and can be removed from `site_config.json`. Keep `guest_access_pepper`.
 
 ## Officer view
 

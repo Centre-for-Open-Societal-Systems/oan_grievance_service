@@ -279,7 +279,7 @@ def classify_grievance(doc) -> Classification:
 	)
 	for fieldname, value in result.as_fields().items():
 		doc.set(fieldname, value)
-	if result.is_sensitive:
+	if has_pin(doc):
 		issue_pin(doc)
 	return result
 
@@ -386,8 +386,16 @@ def new_pin(length: int = PIN_LENGTH) -> str:
 	return "".join(secrets.choice("0123456789") for _ in range(length))
 
 
+def has_pin(doc) -> bool:
+	"""Whether a case has a status PIN: a sensitive or an anonymous one, which follow one process.
+
+	Its submitter opens the case's access link with it (`guest_access`).
+	"""
+	return bool(doc.get("is_sensitive") or doc.get("is_anonymous"))
+
+
 def issue_pin(doc) -> None:
-	"""Give a sensitive case its status PIN unless it already has one. Stored encrypted."""
+	"""Give a sensitive or anonymous case its status PIN unless it has one. Stored encrypted."""
 	if doc.is_new():
 		doc.status_pin = new_pin()
 	elif not pin_of(doc):
@@ -395,8 +403,8 @@ def issue_pin(doc) -> None:
 
 
 def pin_of(doc) -> str | None:
-	"""The case's status PIN, decrypted, or None. Only a sensitive case has one."""
-	if not doc.get("is_sensitive"):
+	"""The case's status PIN, decrypted, or None. Only a sensitive or anonymous case has one."""
+	if not has_pin(doc):
 		return None
 	if doc.is_new():
 		raw = doc.get("status_pin")

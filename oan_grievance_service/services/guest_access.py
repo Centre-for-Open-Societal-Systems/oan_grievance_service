@@ -1,6 +1,7 @@
-"""Link-and-PIN access to a sensitive anonymous case (STG-518).
+"""Link-and-PIN access to a sensitive or anonymous case (STG-518, STG-534).
 
-The submitter of a sensitive anonymous case is sent, once, a link and a PIN. With both they open
+The submitter of a sensitive or an anonymous case (the two follow one process) is sent, once, a link and a PIN. The PIN is the case's
+status PIN (`classification`), so a submitter only ever has one. With both they open
 that one case, without signing in, for as long as it is not closed. Who they are does not matter:
 a submitter with a login gets the link too, and can still sign in.
 
@@ -8,7 +9,8 @@ What is kept, and where:
 
 - `Grievance Guest Access`, one row per case: an HMAC-SHA256 of the link's token and a salted
   PBKDF2 of the PIN, both keyed with a pepper from site_config (`guest_access_pepper`), so a copy
-  of the database alone cannot test a 6-digit PIN. Neither value can be read back.
+  of the database alone cannot test a 6-digit PIN against it. Neither hash can be read back; the
+  PIN is also held encrypted on the Grievance, for the messages that repeat it.
 - `pending_secret` (a Password field, so encrypted) holds the token and PIN only until the
   message carrying them has gone; `clear_pending_secret_when_sent` then removes it.
 - The Grievance Notification Log holds the message masked; `outbound_text` puts the link and PIN
@@ -19,8 +21,10 @@ Viewing is read-only and stateless: every view sends the ticket, token and PIN a
 checks them, and the route answers with that one case. There is no session to keep, no guest
 user and no permission layer: the verified case is the only one the route ever reads.
 
-Undecided product values (Q2, Q3, Q8) are read from site_config with placeholder defaults, in
-`settings()` and `link_ending_states()`, so each is one place to change.
+Settings (STG-535): the pepper is read from site_config only, so it is never stored in the
+database that holds the hashes it keys. Everything else is on Grievance Settings, in the "Guest
+Access Link" section, which only a System Manager can change; `settings()`,
+`link_ending_states()` and `shown_on_submit()` read it.
 """
 
 import hashlib
@@ -34,7 +38,11 @@ import frappe
 from frappe import _
 from frappe.translate import print_language
 from frappe.utils import add_to_date, cint, get_datetime, now_datetime, sbool
-from frappe.utils.password import get_decrypted_password, remove_encrypted_password
+from frappe.utils.password import (
+	get_decrypted_password,
+	remove_encrypted_password,
+	set_encrypted_password,
+)
 from oan_auth_service.api import operational_log as oplog
 from oan_auth_service.api.utils import check_rate_limit, error_response
 from passlib.hash import pbkdf2_sha256
@@ -72,12 +80,24 @@ CODE_LOCKED = "GUEST_ACCESS_LOCKED"
 CODE_CLOSED = "GUEST_ACCESS_CLOSED"
 CODE_NOT_CONFIGURED = "GUEST_ACCESS_UNAVAILABLE"
 
+SETTINGS_DOCTYPE = "Grievance Settings"
+# The one setting kept in site_config: the secret that keys the token and PIN hashes.
+PEPPER_KEY = "guest_access_pepper"
+# Settings attribute -> (Grievance Settings field, default). The defaults match the doctype's.
+INT_SETTINGS = {
+	"max_attempts": ("guest_access_max_attempts", 5),
+	"lock_minutes": ("guest_access_lock_minutes", 15),
+	"verify_ip_limit": ("guest_access_verify_ip_limit", 60),
+	"verify_ticket_limit": ("guest_access_verify_ticket_limit", 30),
+	"verify_window_seconds": ("guest_access_verify_window_seconds", 15 * 60),
+}
+DEFAULT_ENDING_STATES = (C.STATE_CLOSED,)
+
 
 @dataclass(frozen=True)
 class Settings:
 	pepper: str | None
 	base_url: str | None
-	pin_length: int
 	max_attempts: int
 	lock_minutes: int
 	verify_ip_limit: int
@@ -89,40 +109,41 @@ class Settings:
 		return bool(self.pepper and self.base_url)
 
 
-def settings() -> Settings:
-	"""The feature's settings, from site_config.
+def _stored():
+	"""Grievance Settings, from the document cache: a save clears it, so a change applies at once."""
+	return frappe.get_cached_doc(SETTINGS_DOCTYPE)
 
-	`guest_access_pepper` (a long random secret) and `guest_access_base_url` (the portal's origin,
+
+def settings() -> Settings:
+	"""The feature's settings: the pepper from site_config, the rest from Grievance Settings.
+
+	`guest_access_pepper` (a long random secret) and the Portal Base URL (the portal's origin,
 	e.g. https://grievance.example.org) have no default: without them no link is issued and
-	verification refuses everything. Every other value is a PLACEHOLDER until product decides it:
-	PIN length and lockout (Q3), and the rate limits.
+	verification refuses everything. The numbers fall back to the field defaults when a site has
+	none stored, which is only before the migrate patch has run.
 	"""
-	conf = frappe.conf
+	stored = _stored()
 	return Settings(
-		pepper=conf.get("guest_access_pepper") or None,
-		base_url=(conf.get("guest_access_base_url") or "").strip().rstrip("/") or None,
-		# PLACEHOLDER (Q3): the status PIN's length.
-		pin_length=cint(conf.get("guest_access_pin_length")) or classification.PIN_LENGTH,
-		# PLACEHOLDER (Q3): wrong PINs in a row before the link locks, and for how long.
-		max_attempts=cint(conf.get("guest_access_max_attempts")) or 5,
-		lock_minutes=cint(conf.get("guest_access_lock_minutes")) or 15,
-		# PLACEHOLDER: views per client address, and PIN checks per ticket, per window. A view
-		# sends the PIN again each time, so these allow for a submitter reloading the page.
-		verify_ip_limit=cint(conf.get("guest_access_verify_ip_limit")) or 60,
-		verify_ticket_limit=cint(conf.get("guest_access_verify_ticket_limit")) or 30,
-		verify_window_seconds=cint(conf.get("guest_access_verify_window_seconds")) or 15 * 60,
+		pepper=frappe.conf.get(PEPPER_KEY) or None,
+		base_url=(stored.get("guest_access_base_url") or "").strip().rstrip("/") or None,
+		**{
+			attribute: cint(stored.get(fieldname)) or default
+			for attribute, (fieldname, default) in INT_SETTINGS.items()
+		},
 	)
 
 
-def link_ending_states() -> tuple[str, ...]:
-	"""The case states in which the link and PIN stop working.
+def parse_states(text: str | None) -> tuple[str, ...]:
+	"""The statuses in the Link Stops Working In field: one per line, blank lines ignored."""
+	return tuple(line.strip() for line in (text or "").splitlines() if line.strip())
 
-	PLACEHOLDER (Q2): Closed only, the safest reading of "until the grievance is closed". Closed
-	has no outbound transition, so the reopen question does not arise for it. A site may list
-	others (Rejected, Duplicate) in `guest_access_ending_states`.
+
+def link_ending_states() -> tuple[str, ...]:
+	"""The case states in which the link and PIN stop working: Closed unless Grievance Settings says otherwise.
+
+	Closed has no outbound transition, so the reopen question does not arise for it.
 	"""
-	configured = frappe.conf.get("guest_access_ending_states")
-	return tuple(configured) if configured else (C.STATE_CLOSED,)
+	return parse_states(_stored().get("guest_access_ending_states")) or DEFAULT_ENDING_STATES
 
 
 def link_has_ended(grievance) -> bool:
@@ -130,14 +151,13 @@ def link_has_ended(grievance) -> bool:
 
 
 def is_eligible(grievance) -> bool:
-	"""Whether a case gets a link: sensitive, anonymous, reachable, and not closed.
+	"""Whether a case gets a link: sensitive or anonymous, reachable, and not closed.
 
 	Whether the submitter has a login does not matter. A case with no mobile number and no email
 	address gets no link (Q9).
 	"""
 	return bool(
-		grievance.get("is_sensitive")
-		and grievance.get("is_anonymous")
+		classification.has_pin(grievance)
 		and (grievance.get("contact_mobile") or grievance.get("contact_email"))
 		and not link_has_ended(grievance)
 	)
@@ -189,19 +209,36 @@ def _spend_a_pin_check(pepper: str, pin: str) -> None:
 # -------
 
 
-def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
-	"""Give an eligible case its link and PIN and queue the message that carries them.
+def issue(grievance, source: str) -> set[str]:
+	"""`issue_for`, which must never break the filing or change that calls it.
 
-	Returns the access record's name, or None when the case is not eligible, already has one,
-	the feature is not configured, or no channel could take the message (no Notification enabled
-	for the event, or no address on the case). In that last case the record is not kept, so the
-	backfill can issue it later. A filing or a reclassification sends at once; a backfill leaves
-	its messages to the notification sweep, which paces them.
+	A failure is rolled back, logged, and counts as nothing issued. Returns the channels the link
+	message was queued on: at filing, the acknowledgement is not sent again on those.
+	"""
+	save_point = "guest_access_issue"
+	frappe.db.savepoint(save_point)
+	try:
+		return {row.channel for row in issue_for(grievance, source)}
+	except Exception:
+		frappe.db.rollback(save_point=save_point)
+		oplog.log_error(title="Guest access link not issued", message=frappe.get_traceback())
+		return set()
+
+
+def issue_for(grievance, source: str = SOURCE_FILING) -> list:
+	"""Give an eligible case its link and queue the message that carries the link and the PIN.
+
+	The PIN is the case's status PIN, so the submitter has only one. Returns the queued Grievance
+	Notification Log rows, or an empty list when the case is not eligible, already has a link, the
+	feature is not configured, or no channel could take the message (no Notification enabled for
+	the event, or no address on the case). In that last case no record is kept, so the backfill can
+	issue it later. A filing or a reclassification sends at once; a backfill leaves its messages to
+	the notification sweep, which paces them.
 	"""
 	from oan_grievance_service.services import notifications
 
 	if not is_eligible(grievance) or frappe.db.exists(ACCESS, {"grievance": grievance.name}):
-		return None
+		return []
 	conf = settings()
 	if not conf.ready:
 		oplog.emit(
@@ -211,16 +248,23 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 			missing=[
 				key
 				for key, value in (
-					("guest_access_pepper", conf.pepper),
-					("guest_access_base_url", conf.base_url),
+					(f"site_config {PEPPER_KEY}", conf.pepper),
+					(f"{SETTINGS_DOCTYPE} guest_access_base_url", conf.base_url),
 				)
 				if not value
 			],
 		)
-		return None
+		return []
 
 	token = secrets.token_urlsafe(TOKEN_BYTES)
-	pin = classification.new_pin(conf.pin_length)
+	pin = classification.pin_of(grievance)
+	if not pin:
+		# A case with no status PIN yet (filed before it would have had one) gets one
+		# now, kept on the case like any other. Not `save`: this can run from the case's own
+		# `on_update`. The dummy value keeps a later save from removing the stored PIN.
+		pin = classification.new_pin()
+		set_encrypted_password("Grievance", grievance.name, pin, "status_pin")
+		grievance.db_set("status_pin", "*" * len(pin), update_modified=False)
 	access = frappe.get_doc(
 		{
 			"doctype": ACCESS,
@@ -237,7 +281,7 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 	if not rows:
 		frappe.delete_doc(ACCESS, access.name, force=True, ignore_permissions=True)
 		oplog.emit("guest_access.not_sent", logging.WARNING, grievance=grievance.name, source=source)
-		return None
+		return []
 
 	oplog.emit(
 		"guest_access.issued",
@@ -245,16 +289,11 @@ def issue_for(grievance, source: str = SOURCE_FILING) -> str | None:
 		source=source,
 		channels=sorted({row.channel for row in rows}),
 	)
-	return access.name
-
-
-def issue_on_filing(grievance) -> None:
-	"""`issue_for` at filing, which it must never break: a failure is logged and the case stands."""
-	_issue_without_failing(grievance, SOURCE_FILING)
+	return rows
 
 
 def issue_on_reclassification(grievance) -> None:
-	"""`issue_for` once a case has become sensitive (STG-528), without breaking the change.
+	"""`issue` once a case has become sensitive (STG-528), without breaking the change.
 
 	A voice note is filed under Other / Other, which is not sensitive, so it gets no link at
 	filing. When the officer who listened to it moves it to a sensitive type, its submitter gets
@@ -264,24 +303,13 @@ def issue_on_reclassification(grievance) -> None:
 	The change request that moved the case (`flags.change_request`) is remembered for this request,
 	so the reassignment's answer can tell the officer a link went out (`issued_by`).
 	"""
-	if _issue_without_failing(grievance, SOURCE_RECLASSIFICATION) and grievance.flags.change_request:
+	if issue(grievance, SOURCE_RECLASSIFICATION) and grievance.flags.change_request:
 		frappe.flags.setdefault("guest_access_issued_by", set()).add(grievance.flags.change_request)
 
 
 def issued_by(change_request: str) -> bool:
 	"""Whether applying this change request sent the case's submitter a link and PIN."""
 	return change_request in (frappe.flags.get("guest_access_issued_by") or ())
-
-
-def _issue_without_failing(grievance, source: str) -> str | None:
-	save_point = "guest_access_issue"
-	frappe.db.savepoint(save_point)
-	try:
-		return issue_for(grievance, source)
-	except Exception:
-		frappe.db.rollback(save_point=save_point)
-		oplog.log_error(title="Guest access link not issued", message=frappe.get_traceback())
-		return None
 
 
 def message_text(grievance, event_code: str, token: str | None = None, pin: str | None = None):
@@ -314,10 +342,10 @@ def _access_name(grievance_name: str) -> str | None:
 def shown_on_submit() -> bool:
 	"""TEMPORARY, until SMS and email are delivering: whether the filing answer shows the link and PIN.
 
-	Off unless site_config sets `guest_access_show_on_submit`. Turning it off again, once the
-	messages arrive, is the whole removal on this side.
+	Off unless Grievance Settings turns on "Show Link and PIN on the Submit Screen". Turning it off
+	again, once the messages arrive, is the whole removal on this side.
 	"""
-	return sbool(frappe.conf.get("guest_access_show_on_submit"))
+	return bool(cint(_stored().get("guest_access_show_on_submit")))
 
 
 def link_for_display(grievance) -> dict | None:
@@ -521,8 +549,7 @@ def backfill_candidates() -> list[str]:
 		.left_join(access)
 		.on(access.grievance == grievance.name)
 		.select(grievance.name)
-		.where(grievance.is_sensitive == 1)
-		.where(grievance.is_anonymous == 1)
+		.where((grievance.is_sensitive == 1) | (grievance.is_anonymous == 1))
 		.where(grievance.workflow_state.notin(list(link_ending_states())))
 		.where(
 			(grievance.contact_mobile.isnotnull() & (grievance.contact_mobile != ""))
@@ -535,7 +562,7 @@ def backfill_candidates() -> list[str]:
 
 
 def backfill_existing(dry_run: bool = True, limit: int | None = None) -> dict:
-	"""Issue a link and PIN, once, to each open sensitive anonymous case that has none.
+	"""Issue a link and PIN, once, to each open sensitive or anonymous case that has none.
 
 	Run by hand after deploy, never by a migrate, so no message leaves in the middle of one:
 

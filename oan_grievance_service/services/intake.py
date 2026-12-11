@@ -44,11 +44,12 @@ def record_submission(doc, created_on=None):
 def dispatch_filed(doc, flag_duplicates=True):
 	"""Tell the submitter, flag look-alikes and queue routing, once the case is in.
 
-	A sensitive anonymous case also sends its submitter the link and PIN they open it with
-	(STG-518); a failure there is logged and never stops the filing.
+	A sensitive or anonymous case sends its submitter the link and PIN they open it with (STG-518)
+	in place of the acknowledgement, on each channel that takes it, so they get one message. A
+	failure there is logged, the acknowledgement goes as usual and the filing stands.
 	"""
-	notifications.queue(doc, C.EVENT_SUBMISSION_RECEIVED)
-	guest_access.issue_on_filing(doc)
+	link_channels = guest_access.issue(doc, guest_access.SOURCE_FILING)
+	notifications.queue(doc, C.EVENT_SUBMISSION_RECEIVED, skip_submitter_channels=link_channels)
 	if finish_at_intake(doc):
 		return
 	# Flags only; an officer rules on it. The submitter is told nothing until then.

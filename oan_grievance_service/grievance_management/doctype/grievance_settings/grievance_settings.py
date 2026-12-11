@@ -33,6 +33,35 @@ class GrievanceSettings(Document):
 				frappe.ValidationError,
 			)
 
+		self.validate_guest_access()
+
+	def validate_guest_access(self):
+		"""The Guest Access Link section: whole numbers of at least 1, and statuses the workflow has."""
+		from oan_grievance_service.services import guest_access
+		from oan_grievance_service.setup.install import WORKFLOW_STATES
+
+		for fieldname, _default in guest_access.INT_SETTINGS.values():
+			if cint(self.get(fieldname)) < 1:
+				frappe.throw(
+					_("{0} must be at least 1.").format(_(self.meta.get_label(fieldname))),
+					frappe.ValidationError,
+				)
+
+		states = guest_access.parse_states(self.guest_access_ending_states)
+		known = {state for state, _style, _sla in WORKFLOW_STATES}
+		unknown = [state for state in states if state not in known]
+		if unknown:
+			frappe.throw(
+				_("Link Stops Working In: {0} is not a case status. Use one of: {1}.").format(
+					", ".join(unknown), ", ".join(sorted(known))
+				),
+				frappe.ValidationError,
+			)
+		# One status per line, tidied; empty means the default, written out so the form shows it.
+		self.guest_access_ending_states = "\n".join(states or guest_access.DEFAULT_ENDING_STATES)
+		if self.guest_access_base_url:
+			self.guest_access_base_url = self.guest_access_base_url.strip().rstrip("/")
+
 	def on_update(self):
 		if cint(self.mds_geo_sync_enabled) and (self.mds_base_url or "").strip():
 			from oan_grievance_service.services import mds_geo_sync

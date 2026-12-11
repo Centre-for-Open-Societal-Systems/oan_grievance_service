@@ -10,6 +10,7 @@
 # - oan-grievance-admin (key `password`): Frappe Administrator password
 # - oan-grievance-jwt (key `jwt_v1.pem`): RSA private key that signs access tokens
 # - oan-grievance-secret-key (key `secret_key`): the site's HMAC secret_key
+# - oan-grievance-guest-access-pepper (key `guest_access_pepper`): key of the access link's hashes
 # Secrets created outside Git, in the release namespace:
 # - oan-frappe-common-db (key `password`): the `postgres` password, copied from the frappe-common namespace
 # - oan-grievance-sentry (key `dsn`): Sentry DSN. Optional.
@@ -23,6 +24,11 @@ secrets:
   secretKey:
     create: true
     name: oan-grievance-secret-key
+  # Keys the hashes of the access link's token and PIN (STG-535). Kept in site_config, never in the DB that
+  # holds the hashes. Generated once and kept: a new value invalidates every link already sent.
+  guestAccessPepper:
+    create: true
+    name: oan-grievance-guest-access-pepper
   jwt:
     create: true
     name: oan-grievance-jwt
@@ -77,6 +83,10 @@ frappe:
       secret_key:
         secretName: oan-grievance-secret-key
         secretKey: secret_key
+      # Without it no access link is sent (services/guest_access.py).
+      guest_access_pepper:
+        secretName: oan-grievance-guest-access-pepper
+        secretKey: guest_access_pepper
     files:
     # oan_auth_service refuses every login without it.
     - path: keys/jwt_v1.pem
@@ -345,6 +355,17 @@ farmerRegistry:
 mdsGeography:
   mds_base_url: "https://master-data.{{ .Values.global.baseDomain }}"
   mds_geo_sync_enabled: 1
+
+# Guest Access Link fields of `Grievance Settings` (STG-535), written by the same Job on every install and
+# upgrade. Keys are the DocType's field names, all starting `guest_access_`; a key that is left out is not
+# touched, so only the portal address is set here. The lockout, rate limits, ending statuses and
+# guest_access_show_on_submit keep their defaults and whatever a System Manager sets in Desk: a value here
+# would overwrite that on every upgrade. An environment may still set one (e.g. guest_access_show_on_submit: 1
+# on dev while SMS and email are not delivering). guest_access_ending_states takes a list. Values are templates.
+# The pepper is not here: it is the guestAccessPepper Secret, in site_config.
+guestAccess:
+  # The grievance portal (the UI host of oan-grievance-gateway); the link is <this>/g/<ticket>#k=<token>.
+  guest_access_base_url: "https://grievance.{{ .Values.global.baseDomain }}"
 
 # Optional Kubernetes Secret name containing S3 attachment storage settings (keys matching
 # `Grievance Attachment Settings` fields: use_external_storage, s3_endpoint, s3_bucket,

@@ -15,6 +15,8 @@ IAM_SERVICE_DOCTYPE = "OAN IAM Service"
 IAM_SERVICES_ENV = "OAN_IAM_SERVICES"
 FARMER_REGISTRY_ENV = "OAN_FARMER_REGISTRY"
 MDS_GEOGRAPHY_ENV = "OAN_MDS_GEOGRAPHY"
+GUEST_ACCESS_ENV = "OAN_GUEST_ACCESS"
+GUEST_ACCESS_PREFIX = "guest_access_"
 SETTINGS_DOCTYPE = "Grievance Settings"
 ATTACHMENT_SETTINGS_DOCTYPE = "Grievance Attachment Settings"
 ATTACHMENT_SETTINGS_ENV = "OAN_ATTACHMENT_SETTINGS"
@@ -92,6 +94,34 @@ def sync_mds_geography():
 	if "mds_geo_sync_enabled" in values:
 		values["mds_geo_sync_enabled"] = cint(values["mds_geo_sync_enabled"])
 	_sync_single(SETTINGS_DOCTYPE, MDS_GEOGRAPHY_ENV, values)
+
+
+def sync_guest_access():
+	"""Set the Guest Access Link fields of `Grievance Settings` from $OAN_GUEST_ACCESS (STG-535).
+
+	Keys are field names starting `guest_access_`; the fields it names are set and the others are left as a
+	System Manager set them. `guest_access_ending_states` may be a list. The pepper is refused: it belongs
+	in site_config, never in the database that holds the hashes it keys.
+	"""
+	from oan_grievance_service.services import guest_access
+
+	values = json.loads(os.environ.get(GUEST_ACCESS_ENV) or "{}")
+	for fieldname in values:
+		if fieldname == guest_access.PEPPER_KEY:
+			frappe.throw(
+				_("{0}: {1} goes in site_config, not in {2}.").format(
+					GUEST_ACCESS_ENV, fieldname, SETTINGS_DOCTYPE
+				)
+			)
+		if not fieldname.startswith(GUEST_ACCESS_PREFIX):
+			frappe.throw(
+				_("{0}: `{1}` is not a Guest Access Link field.").format(GUEST_ACCESS_ENV, fieldname)
+			)
+	if isinstance(values.get("guest_access_ending_states"), list):
+		values["guest_access_ending_states"] = "\n".join(values["guest_access_ending_states"])
+	if "guest_access_show_on_submit" in values:
+		values["guest_access_show_on_submit"] = cint(values["guest_access_show_on_submit"])
+	_sync_single(SETTINGS_DOCTYPE, GUEST_ACCESS_ENV, values)
 
 
 def sync_attachment_settings():
