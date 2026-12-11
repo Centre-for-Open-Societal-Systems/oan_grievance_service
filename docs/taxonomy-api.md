@@ -609,7 +609,7 @@ export interface ApiError {
 
 ## 8. Integration notes
 
-- The wizard dropdown calls (`/submitters/options`, `/grievances/options`) still return **active records only**. Refetch them after an admin change.
+- The wizard dropdown calls (`/submitters/options`, `/grievances/options`) still return **active records only**. Refetch them after an admin change. Their `grievance_types` rows carry `is_sensitive` (`true` or `false`).
 - A rename is asynchronous. Keep using the old name until `renaming_to` is `null` and the new name answers.
 - `PATCH` sends only changed fields. Do not send the whole form back: an unchanged locked `code` is fine to omit, and sending a different one is an error.
 - A Postman collection (folder "Service Categories & Grievance Types") and the OpenAPI spec (`openapi/openapi_v1.yaml`) carry the same endpoints.

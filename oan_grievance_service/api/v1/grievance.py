@@ -2378,7 +2378,8 @@ def options(
 	    departments: Departments with a staffed desk
 	    statuses: Grievance lifecycle statuses with metadata
 	    service_categories: Active service categories with a staffed desk (only the department's when `department` is given)
-	    grievance_types: Active grievance types (optionally filtered by service_category)
+	    grievance_types: Active grievance types (optionally filtered by service_category),
+	        each with is_sensitive (true when the case is handled confidentially and reached by link and PIN)
 	    submission_channels: Active intake channels
 	    officers: Active officers under the specified department and/or service category (staff only, present only if either is passed)
 

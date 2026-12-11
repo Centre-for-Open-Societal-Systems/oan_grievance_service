@@ -52,18 +52,25 @@ def get_service_categories(department: str | None = None) -> list[dict]:
 
 
 def get_grievance_types(service_category: str | None = None) -> list[dict]:
-	"""Retrieve active grievance types, optionally filtered by service_category."""
+	"""Retrieve active grievance types, optionally filtered by service_category.
+
+	Each type says whether it is sensitive, so a filing form can tell the submitter before they file
+	that the case will be handled confidentially and reached by link and PIN.
+	"""
 	gtype_filters = [["is_active", "=", 1]]
 	if service_category:
 		gtype_filters.append(["service_category", "=", service_category])
 
-	return frappe.get_all(
+	rows = frappe.get_all(
 		"Grievance Type",
 		filters=gtype_filters,
-		fields=["name as grievance_type_id", "type_name", "service_category"],
+		fields=["name as grievance_type_id", "type_name", "service_category", "is_sensitive"],
 		order_by="type_name asc",
 		ignore_permissions=True,
 	)
+	for row in rows:
+		row["is_sensitive"] = bool(row["is_sensitive"])
+	return rows
 
 
 def active_channels() -> list[str]:
