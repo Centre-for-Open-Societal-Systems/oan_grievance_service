@@ -20,7 +20,13 @@ from oan_grievance_service.api.v1 import charts as charts_api
 from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import da_profile, dashboard, dashboard_rollup
 from oan_grievance_service.tests.fixtures import a_user_with_role
-from oan_grievance_service.tests.test_da_profile import REGISTRY_URL, RegistryCase, _response, a_record
+from oan_grievance_service.tests.test_da_profile import (
+	REGISTRY_URL,
+	RegistryCase,
+	_response,
+	a_qa_record,
+	a_record,
+)
 from oan_grievance_service.tests.test_dashboard_admin_level import AdminLevelFixture
 
 LEVEL_CHART = "grvByAdminLevel"
@@ -129,6 +135,39 @@ class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
 		)
 		self._sign_in(self.officers[0], da_id="DA-1")
 		self.assertEqual(self._levels(self._charts()), [("woreda", self.w1_code, 3)])
+
+	def test_records_in_the_qa_shape_are_scoped_by_their_chain(self):
+		"""QA keeps a bare code as geo_lowest_level_value_id and no zone_code for an executive
+		officer; the chain carries the level."""
+		chain = (("region", self.region_code), ("zone", self.zone_code))
+		for record, expected in (
+			(
+				a_qa_record("DA-7", "EXECUTIVE_OFFICER", *chain),
+				[("woreda", self.w1_code, 3), ("woreda", self.w2_code, 1)],
+			),
+			(
+				a_qa_record("DA-7", "SUPERVISOR", *chain, ("woreda", self.w2_code), woreda=self.w2_code),
+				[("woreda", self.w2_code, 1)],
+			),
+			(
+				a_qa_record(
+					"DA-7",
+					"DEVELOPMENT_AGENT",
+					*chain,
+					("woreda", self.w1_code),
+					("kebele", self.k1_code),
+					woreda=self.w1_code,
+					kebele=self.k1_code,
+				),
+				[("kebele", self.k1_code, 3)],
+			),
+		):
+			with self.subTest(position=record["position"]):
+				self._registry(record)
+				self._sign_in(self.officers[0], da_id="DA-7")
+				res = self._charts()
+				self.assertEqual(self._levels(res), expected)
+				self.assertEqual(res["meta"]["unavailable"], {})
 
 	def test_iam_client_roles_do_not_change_the_scope(self):
 		self._registry(a_record("DA-1", woreda=self.w1_code, kebele=self.k1_code))

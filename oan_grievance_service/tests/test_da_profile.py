@@ -75,6 +75,38 @@ def a_record(da_id, woreda="", kebele="", region="", zone="", **extra):
 	}
 
 
+def a_chain(*places, prefixed=False, as_text=False):
+	"""A geo_code_hierarchy_json value over (level, code) pairs, from the top. By default in the
+	shape QA stores: a `country` entry first and bare codes as ids. `prefixed` gives the documented
+	`<level>-<code>` ids; `as_text` the JSON text a column may hold."""
+	hierarchy = [
+		{
+			"level": level,
+			"level_id": f"l{depth}",
+			"level_value_id": f"{level}-{code}" if prefixed else code,
+		}
+		for depth, (level, code) in enumerate(places)
+	]
+	chain = {
+		"lowest_level_value_id": hierarchy[-1]["level_value_id"] if hierarchy else "",
+		"hierarchy": hierarchy,
+	}
+	return json.dumps(chain) if as_text else chain
+
+
+def a_qa_record(da_id, position, *places, **columns):
+	"""A record as QA's DA register holds it: the bare lowest code as geo_lowest_level_value_id and
+	the chain from the country down; the `<level>_code` columns as given."""
+	chain = (("country", "ET"), *places) if places else ()
+	return a_record(
+		da_id,
+		position=position,
+		geo_lowest_level_value_id=places[-1][1] if places else "",
+		geo_code_hierarchy_json=a_chain(*chain) if chain else None,
+		**columns,
+	)
+
+
 class RegistryCase:
 	"""Helpers shared by the profile tests and its callers': settings, the signed-in principal, the
 	fake registry."""
@@ -322,6 +354,80 @@ class TestDaProfileClient(RegistryCase, FrappeTestCase):
 			{"woreda_code": "W1", "kebele_code": "K1", "geo_lowest_level_value_id": "woreda-W1"}
 		)
 		self.assertEqual(loc.lowest(), (da_profile.WOREDA, "W1"))
+
+	# The QA shape: bare ids and the location chain
+	# ---------------------------------------------
+
+	def test_the_chain_gives_the_level_of_each_position_on_qa(self):
+		for record, expected in (
+			(
+				a_qa_record(
+					"DA-1",
+					"DEVELOPMENT_AGENT",
+					("region", "ET01"),
+					("zone", "ET0101"),
+					("woreda", "ET010101"),
+					("kebele", "10101888011"),
+					woreda="ET010101",
+					kebele="10101888011",
+				),
+				(da_profile.KEBELE, "10101888011"),
+			),
+			(
+				a_qa_record(
+					"DA-2",
+					"SUPERVISOR",
+					("region", "ET04"),
+					("zone", "ET0410"),
+					("woreda", "ET041006"),
+					woreda="ET041006",
+				),
+				(da_profile.WOREDA, "ET041006"),
+			),
+			(
+				# No zone_code column: only the id and the chain carry the Zone.
+				a_qa_record("DA-3", "EXECUTIVE_OFFICER", ("region", "ET01"), ("zone", "ET0101")),
+				(da_profile.ZONE, "ET0101"),
+			),
+			(a_qa_record("DA-4", "ADMIN"), None),
+			(a_qa_record("DA-5", "COMMUNICATION_OFFICER"), None),
+		):
+			with self.subTest(position=record["position"]):
+				self.assertEqual(da_profile.profile_from_record(record).scope(), expected)
+
+	def test_the_chain_is_read_whole(self):
+		loc = da_profile._location_of(
+			a_qa_record("DA-1", "SUPERVISOR", ("region", "ET04"), ("zone", "ET0410"), ("woreda", "ET041006"))
+		)
+		self.assertEqual(loc, da_profile.Location(region="ET04", zone="ET0410", woreda="ET041006"))
+
+	def test_the_chain_as_json_text_and_with_prefixed_ids_is_read(self):
+		places = (("country", "ET"), ("region", "ET01"), ("zone", "ET0101"), ("woreda", "ET010101"))
+		for chain in (a_chain(*places, as_text=True), a_chain(*places, prefixed=True)):
+			with self.subTest(chain=chain):
+				loc = da_profile._location_of({"geo_code_hierarchy_json": chain})
+				self.assertEqual(loc.lowest(), (da_profile.WOREDA, "ET010101"))
+
+	def test_the_chain_wins_over_the_id_and_the_columns(self):
+		record = {
+			"geo_code_hierarchy_json": a_chain(("country", "ET"), ("region", "ET04"), ("woreda", "ET041006")),
+			"geo_lowest_level_value_id": "kebele-K9",
+			"kebele_code": "K9",
+		}
+		self.assertEqual(da_profile._location_of(record).lowest(), (da_profile.WOREDA, "ET041006"))
+
+	def test_a_chain_of_nothing_it_knows_falls_back(self):
+		for chain in (a_chain(("country", "ET")), "not json", {"hierarchy": "x"}, {"hierarchy": [1, None]}):
+			with self.subTest(chain=chain):
+				record = {"geo_code_hierarchy_json": chain, "woreda_code": "W1"}
+				self.assertEqual(da_profile._location_of(record).lowest(), (da_profile.WOREDA, "W1"))
+
+	def test_without_a_chain_a_bare_id_takes_the_level_of_its_column(self):
+		record = {"geo_lowest_level_value_id": "ET041006", "woreda_code": "ET041006", "kebele_code": "K1"}
+		self.assertEqual(da_profile._location_of(record).lowest(), (da_profile.WOREDA, "ET041006"))
+		# A bare id no column holds cannot be placed: it is left out, never guessed.
+		record = {"geo_lowest_level_value_id": "ET0101"}
+		self.assertIsNone(da_profile._location_of(record).lowest())
 
 	def test_without_a_geo_id_the_deepest_code_is_the_lowest_level(self):
 		loc = da_profile._location_of({"zone_code": "Z", "woreda_code": "W", "kebele_code": ""})

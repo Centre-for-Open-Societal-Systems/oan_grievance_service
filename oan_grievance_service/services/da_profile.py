@@ -28,6 +28,7 @@ Woreda `ET010101`, Kebele `ET010101101001`).
 """
 
 import dataclasses
+import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -240,18 +241,66 @@ def _find_by_da_id(session: requests.Session, conf, da_id: str) -> dict | None:
 def _location_of(record: dict) -> Location:
 	"""The record's area codes, down to its lowest level.
 
-	`geo_lowest_level_value_id` (`<level>-<code>`, the Master Data id the registry saves) says how
-	deep the record goes, so it decides the lowest level: a code of a deeper level is dropped. A
-	record without it falls back to the `<level>_code` fields. A Woreda is never derived from a
-	Kebele code, nor a Zone from a Woreda code.
+	1. The location chain, `geo_code_hierarchy_json.hierarchy`, read as the registry reads it
+	   (`geo_codes.py`): each entry names its level (`level_mnemonic` or `level`) and its Master
+	   Data id (`level_value_id`); levels other than region, zone, woreda and kebele (`country`)
+	   are skipped. It carries the level of every code, in the same shape for every position.
+	2. Without a chain, `geo_lowest_level_value_id`: `<level>-<code>` names its level; a bare code
+	   (as QA stores it) is placed at the `<level>_code` column that holds it, and dropped when
+	   none does, as its level cannot be told.
+	3. Then the `<level>_code` columns, down to the deepest one filled.
+
+	The level found in 1 or 2 is the lowest: a code of a deeper level is dropped. A Woreda is never
+	derived from a Kebele code, nor a Zone from a Woreda code.
 	"""
-	codes = {level: _text(record.get(f"{level}_code")) for level in GEO_LEVELS}
-	level, _sep, code = _text(record.get("geo_lowest_level_value_id")).partition("-")
-	if code and level in GEO_LEVELS:
-		codes[level] = code
-		for deeper in GEO_LEVELS[GEO_LEVELS.index(level) + 1 :]:
-			codes[deeper] = ""
+	columns = {level: _text(record.get(f"{level}_code")) for level in GEO_LEVELS}
+	codes = _chain_codes(record.get("geo_code_hierarchy_json"))
+	if not any(codes.values()):
+		codes = dict(columns)
+		lowest = _level_of_id(_text(record.get("geo_lowest_level_value_id")), columns)
+		if lowest:
+			level, code = lowest
+			codes[level] = code
+			for deeper in GEO_LEVELS[GEO_LEVELS.index(level) + 1 :]:
+				codes[deeper] = ""
 	return Location(region=codes[REGION], woreda=codes[WOREDA], kebele=codes[KEBELE], zone=codes[ZONE])
+
+
+def _code_of(level_value_id) -> str:
+	"""`woreda-ET040301` -> `ET040301`; a bare code is returned as it is."""
+	return _text(level_value_id).split("-", 1)[-1].strip()
+
+
+def _chain_codes(chain) -> dict:
+	"""{level: code} from a geo_code_hierarchy_json value (a dict or its JSON text); "" where the
+	chain lacks the level."""
+	if isinstance(chain, str):
+		try:
+			chain = json.loads(chain)
+		except ValueError:
+			chain = None
+	codes = dict.fromkeys(GEO_LEVELS, "")
+	entries = chain.get("hierarchy") if isinstance(chain, dict) else None
+	for entry in entries if isinstance(entries, list) else ():
+		if not isinstance(entry, dict):
+			continue
+		level = _text(entry.get("level_mnemonic") or entry.get("level")).lower()
+		if level in codes:
+			codes[level] = _code_of(entry.get("level_value_id"))
+	return codes
+
+
+def _level_of_id(value_id: str, columns: dict) -> tuple[str, str] | None:
+	"""(level, code) of a `geo_lowest_level_value_id`, or None when its level cannot be told."""
+	level, sep, code = value_id.partition("-")
+	if sep and level.lower() in GEO_LEVELS and code.strip():
+		return level.lower(), code.strip()
+	if value_id and not sep:
+		# A bare code: its level is the deepest column holding the same code.
+		for level in reversed(GEO_LEVELS):
+			if columns[level] == value_id:
+				return level, value_id
+	return None
 
 
 def _text(value) -> str:

@@ -194,8 +194,12 @@ For the dashboard:
 1. **Who:** a caller with a DA identity, the `da_record_id` or `da_id` claim of their IAM token,
    or `User.da_registry_id`. Anyone else keeps their desks, as above.
 2. **Where:** `Profile.scope()`, the lowest level of the record's Work location. The registry
-   stores it only as deep as the person's position (rule `oan-location-depth`), and
-   `geo_lowest_level_value_id` says how deep it goes (the `<level>_code` fields are the fallback):
+   stores it only as deep as the person's position (rule `oan-location-depth`). The level comes
+   from the location chain, `geo_code_hierarchy_json.hierarchy` (each entry names its level;
+   `country` is skipped), read as the registry's own `geo_codes.py` reads it. Without a chain,
+   `geo_lowest_level_value_id` is used: `<level>-<code>` as documented, or a bare code as QA
+   stores it, placed at the `<level>_code` column that holds it. Last come the `<level>_code`
+   columns themselves:
 
    | Position                         | Stored down to | Charts read               |
    | -------------------------------- | -------------- | ------------------------- |
