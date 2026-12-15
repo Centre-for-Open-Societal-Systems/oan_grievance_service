@@ -190,9 +190,9 @@ def area_bounds(scopes):
 
 
 def rollup_key(level_name, code, name):
-	"""How the dashboard rollups identify an area: by its code, or for a Woreda by its name
-	when the registry gave it none. Keep in step with dashboard_rollup._woreda."""
-	return code or (name if level_name == C.AREA_LEVEL_WOREDA else None)
+	"""How the dashboard rollups identify an area: by its code, or for a Woreda or Kebele by its
+	name when the registry gave it none. Keep in step with dashboard_rollup._area_key."""
+	return code or (name if level_name in (C.AREA_LEVEL_WOREDA, C.AREA_LEVEL_KEBELE) else None)
 
 
 def rollup_keys_within(level_name, area):

@@ -350,6 +350,15 @@ farmerRegistry:
   farmer_registry_url: "https://staff-farmer.{{ .Values.global.baseDomain }}"
   farmer_register_id: a1a4d25a-1cd4-4356-abac-985a0b3c6bcd
 
+# DA Registry fields of `Grievance Settings` (STG-540), written by the same Job on every install and upgrade.
+# Keys are the DocType's field names; a key that is left out is not touched. Values are templates. The Staff
+# API of the openg2p-da-registry chart; its DA register id is the field's default. The IAM client name and the
+# Woreda and Kebele roles keep their defaults (oan-client, Supervisor, OAN Administrator) and whatever is set
+# in Desk: a value here would overwrite that on every upgrade. Empty url: callers holding either role read
+# empty charts (their location cannot be found).
+daRegistry:
+  da_registry_url: "https://staff-da-registry.{{ .Values.global.baseDomain }}"
+
 # Master Data Service (Geography) fields of `Grievance Settings`, written by the same Job on every install
 # and upgrade. Empty: left as set on the desk.
 mdsGeography:

@@ -2,7 +2,8 @@
 
     GET /api/v1/charts?charts=<id,...>&<filters>     Grievance Admin: any chart, several per call.
                                                      Grievance Officer: the public charts, narrowed
-                                                     to the caller's RBAC desks.
+                                                     to the caller's DA registry Woreda or Kebele,
+                                                     or else to their RBAC desks.
     GET /api/v1/charts/<chart_id>?<filters>          Grievance Dashboard Reader; public charts only
 
 Both are answered by services.dashboard from the rollups, which refresh every
@@ -11,8 +12,16 @@ each chart returns. The public form is the contract the OAN dashboards read
 (`GET <base>/api/v1/charts/<id>` returning `{data: [...]}`), and serves counts
 only.
 
-`grvByAdminLevel` counts grievances at Federal, Region and Woreda level (`level=` picks some).
-An officer reads their own level and the ones below it, over the cases their desks cover.
+`grvByAdminLevel` counts grievances at Federal, Region, Woreda and Kebele level (`level=` picks
+some; without it, Kebele rows come only to a caller who may read no wider level). An officer reads
+their own level and the ones below it, over the cases their scope covers.
+
+Scope of a non-admin caller (STG-540), see dashboard.request_scope: a caller holding the Woreda
+role (`Supervisor`) under the IAM client of Grievance Settings (`oan-client`) reads only their
+Woreda, one holding the Kebele role (`OAN Administrator`) only their Kebele, both taken from their
+own record in the DA registry. When that record or its location cannot be had, every chart reads
+nothing and `meta.unavailable` names the reason (`no_location`, `registry_unavailable`) for each
+chart. Any other officer reads the cases of their RBAC desks. A Grievance Admin is never scoped.
 
 The OAN dashboards call the public form as a Frappe user holding Grievance Dashboard
 Reader, with that user's API key and secret (`Authorization: token <key>:<secret>`).
@@ -78,7 +87,7 @@ class ChartsQuery(BaseModel):
 	month: str | None = None
 	as_of_month: str | None = None
 	granularity: Literal["month", "week"] = "month"
-	# At most every level once, comma-separated ("federal,region,woreda" is 21 characters).
+	# At most every level once, comma-separated ("federal,region,woreda,kebele" is 28 characters).
 	level: (
 		Annotated[str, StringConstraints(max_length=40)]
 		| Annotated[
@@ -222,8 +231,9 @@ def get_charts(charts: str | None = None, **kwargs):
 	"""Several charts in one round trip, each built and cached on its own.
 
 	An admin may ask for any chart. An officer gets the public (counts only) charts, narrowed
-	to the cases inside their RBAC desks; an admin-only chart id is as unknown to them as a
-	mistyped one. An officer on no usable desk reads zeros.
+	to their DA registry Woreda or Kebele when their IAM client role calls for it, else to the
+	cases inside their RBAC desks; an admin-only chart id is as unknown to them as a mistyped
+	one. An officer on no usable desk, or whose registry location cannot be had, reads zeros.
 
 	A chart that fails comes back as `data[<id>] = null` with its error in
 	`meta.errors`, so one broken tile does not blank the dashboard.
@@ -252,15 +262,15 @@ def get_charts(charts: str | None = None, **kwargs):
 	except InvalidParam as e:
 		return _invalid(e)
 
-	scope = None if admin else dashboard.caller_scope()
+	scope, denied = (None, None) if admin else dashboard.request_scope()
 	data, as_of, errors, unavailable = {}, {}, {}, {}
 	for chart_id in requested:
 		try:
 			result = dashboard.get_chart(chart_id, params, admin=admin, scope=scope)
 			data[chart_id] = result["rows"]
 			as_of[chart_id] = result["as_of"]
-			if result.get("unavailable"):
-				unavailable[chart_id] = result["unavailable"]
+			if denied or result.get("unavailable"):
+				unavailable[chart_id] = denied or result["unavailable"]
 		except Exception:
 			oplog.log_error(title=f"Dashboard chart {chart_id} failed")
 			data[chart_id] = None

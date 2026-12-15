@@ -14,6 +14,7 @@ from frappe.utils import cint
 IAM_SERVICE_DOCTYPE = "OAN IAM Service"
 IAM_SERVICES_ENV = "OAN_IAM_SERVICES"
 FARMER_REGISTRY_ENV = "OAN_FARMER_REGISTRY"
+DA_REGISTRY_ENV = "OAN_DA_REGISTRY"
 MDS_GEOGRAPHY_ENV = "OAN_MDS_GEOGRAPHY"
 GUEST_ACCESS_ENV = "OAN_GUEST_ACCESS"
 GUEST_ACCESS_PREFIX = "guest_access_"
@@ -86,6 +87,15 @@ def sync_farmer_registry():
 	"""
 	values = json.loads(os.environ.get(FARMER_REGISTRY_ENV) or "{}")
 	_sync_single(SETTINGS_DOCTYPE, FARMER_REGISTRY_ENV, values)
+
+
+def sync_da_registry():
+	"""Set the DA Registry (Dashboard Scope) fields of `Grievance Settings` from $OAN_DA_REGISTRY (STG-540).
+
+	Keys are the DocType's field names; the fields it names are set and the others are left as they are.
+	"""
+	values = json.loads(os.environ.get(DA_REGISTRY_ENV) or "{}")
+	_sync_single(SETTINGS_DOCTYPE, DA_REGISTRY_ENV, values)
 
 
 def sync_mds_geography():

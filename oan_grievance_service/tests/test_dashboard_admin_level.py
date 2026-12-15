@@ -1,7 +1,7 @@
 # Copyright (c) 2026, COSS - Centre for Open Societal Systems and Contributors
 # See license.txt
 
-"""grvByAdminLevel: grievance counts at Federal, Region and Woreda level.
+"""grvByAdminLevel: grievance counts at Federal, Region, Woreda and Kebele level.
 
 Each class builds its own Country, Region, Woredas and Kebeles, and its own departments, and
 deletes them again, so a count over those departments is exact whatever else the site holds.
@@ -76,6 +76,7 @@ class AdminLevelFixture(FrappeTestCase):
 		cls.k2 = area("Level Kebele Two", cls.w2, "Kebele")
 		cls.region_code = cls._code(cls.region)
 		cls.w1_code, cls.w2_code = cls._code(cls.w1), cls._code(cls.w2)
+		cls.k1_code, cls.k2_code = cls._code(cls.k1), cls._code(cls.k2)
 
 		cls.category = a_service_category()
 		# Only the top rung reads a whole desk, so the dashboard counts the desk for this level.
@@ -176,8 +177,8 @@ class TestAdminLevelAggregation(AdminLevelFixture):
 			dashboard_rollup.AREA,
 			dashboard_rollup.AREA_FIELDS,
 			[
-				(self.region_code, self.w1_code, self.category, self.d3, "", 2),
-				("", "", self.category, self.d3, "", 5),
+				(self.region_code, self.w1_code, self.category, self.d3, "", 2, ""),
+				("", "", self.category, self.d3, "", 5, ""),
 			],
 		)
 		self.addCleanup(frappe.db.delete, dashboard_rollup.AREA, {"assigned_dept": self.d3})
@@ -250,15 +251,33 @@ class TestAdminLevelAggregation(AdminLevelFixture):
 		self.assertEqual({r["level"] for r in res["data"][CHART]}, {"region", "woreda"})
 		self.assertEqual(res["meta"]["filters"]["level"], ["region", "woreda"])
 
-	def test_an_empty_level_means_every_level(self):
+	def test_an_empty_level_means_every_level_but_kebele(self):
 		res = charts_api.get_charts(charts=CHART, level="")
 		self.assertEqual(res["status"], "success", res)
+		self.assertEqual({r["level"] for r in res["data"][CHART]}, set(dashboard.DEFAULT_LEVELS))
+
+	def test_kebele_rows_come_on_request(self):
+		rows = _rows(dashboard.Params(assigned_dept=self.mine, level=("kebele",)))
+		self.assertEqual(
+			[(r["level"], r["code"], r["count"], r["region_code"]) for r in rows],
+			[("kebele", self.k1_code, 3, self.region_code), ("kebele", self.k2_code, 1, self.region_code)],
+		)
+		self.assertEqual(rows[0]["name"], _area_name(self.k1))
+		res = charts_api.get_charts(charts=CHART, level="federal,region,woreda,kebele")
 		self.assertEqual({r["level"] for r in res["data"][CHART]}, set(dashboard.LEVELS))
+
+	def test_the_rollups_record_the_kebele_of_each_case(self):
+		for doctype in (dashboard_rollup.AREA, dashboard_rollup.DAILY, dashboard_rollup.SNAPSHOT):
+			T = frappe.qb.DocType(doctype)
+			kebeles = frappe.qb.from_(T).select(T.kebele).where(T.assigned_dept == self.d1).run(pluck=True)
+			self.assertEqual(set(kebeles), {self.k1_code, self.k2_code}, doctype)
+			woredas = frappe.qb.from_(T).select(T.woreda).where(T.assigned_dept == self.d1).run(pluck=True)
+			self.assertEqual(set(woredas), {self.w1_code, self.w2_code}, doctype)
 
 	def test_the_chart_is_public_and_counts_only(self):
 		self.assertIn(CHART, dashboard.PUBLIC_CHARTS)
 		rows = dashboard.get_chart(CHART, dashboard.Params(), admin=False)["rows"]
-		self.assertEqual({r["level"] for r in rows}, set(dashboard.LEVELS))
+		self.assertEqual({r["level"] for r in rows}, set(dashboard.DEFAULT_LEVELS))
 		for row in rows:
 			self.assertEqual(set(row), ROW_KEYS)
 
@@ -269,7 +288,7 @@ class TestAdminLevelAccess(AdminLevelFixture):
 	def test_the_dashboard_reader_reads_every_level_on_the_public_route(self):
 		frappe.set_user(self.reader)
 		res = charts_api._public_endpoint(CHART)()
-		self.assertEqual({r["level"] for r in res["data"]}, set(dashboard.LEVELS))
+		self.assertEqual({r["level"] for r in res["data"]}, set(dashboard.DEFAULT_LEVELS))
 		self.assertGreaterEqual(_federal(res["data"])["count"], 4)
 		woredas = {r["code"] for r in res["data"] if r["level"] == "woreda"}
 		self.assertTrue({self.w1_code, self.w2_code} <= woredas)
@@ -282,7 +301,7 @@ class TestAdminLevelAccess(AdminLevelFixture):
 
 	def test_an_admin_reads_every_level_on_the_jwt_route(self):
 		rows = self._as_officer("Administrator", assigned_dept=",".join(self.mine))
-		self.assertEqual({r["level"] for r in rows}, set(dashboard.LEVELS))
+		self.assertEqual({r["level"] for r in rows}, set(dashboard.DEFAULT_LEVELS))
 
 
 class TestAdminLevelErrors(FrappeTestCase):
@@ -309,7 +328,7 @@ class TestAdminLevelErrors(FrappeTestCase):
 		self.assertEqual(frappe.local.response.get("http_status_code"), 400)
 
 	def test_an_over_long_level_is_a_400(self):
-		for level in ("federal," * 20, ["federal", "region", "woreda", "federal"], "x" * 50):
+		for level in ("federal," * 20, ["federal", "region", "woreda", "kebele", "federal"], "x" * 50):
 			frappe.local.response = frappe._dict()
 			res = charts_api.get_charts(charts=CHART, level=level)
 			self.assertEqual(res["code"], "VALIDATION_ERROR", level)
@@ -350,7 +369,7 @@ class TestAdminLevelScope(AdminLevelFixture):
 		officer = self.officers[0]
 		self._desk(officer, department=self.d1)
 		levels = _by_level(self._as_officer(officer))
-		self.assertEqual(set(levels), set(dashboard.LEVELS))
+		self.assertEqual(set(levels), set(dashboard.DEFAULT_LEVELS))
 		self.assertEqual(next(iter(levels["federal"].values()))["count"], 3)
 		self.assertEqual(levels["region"][self.region_code]["count"], 3)
 		self.assertEqual(levels["woreda"][self.w1_code]["count"], 2)
@@ -359,7 +378,7 @@ class TestAdminLevelScope(AdminLevelFixture):
 		officer = self.officers[0]
 		self._desk(officer, area=self.country, department=self.d1)
 		levels = _by_level(self._as_officer(officer))
-		self.assertEqual(set(levels), set(dashboard.LEVELS))
+		self.assertEqual(set(levels), set(dashboard.DEFAULT_LEVELS))
 		self.assertEqual(next(iter(levels["federal"].values()))["count"], 3)
 
 	def test_a_region_desk_reads_its_region_and_woredas_but_not_federal(self):
@@ -393,10 +412,22 @@ class TestAdminLevelScope(AdminLevelFixture):
 		rows = self._as_officer(officer)
 		self.assertEqual([(r["code"], r["count"]) for r in rows], [(self.w1_code, 1)])
 
-	def test_a_desk_below_woreda_level_reads_nothing(self):
+	def test_a_kebele_desk_reads_its_own_kebele_only(self):
 		officer = self.officers[0]
 		self._desk(officer, area=self.k1, department=self.d1)
-		self.assertEqual(self._as_officer(officer), [])
+		rows = self._as_officer(officer)
+		self.assertEqual([(r["level"], r["code"], r["count"]) for r in rows], [("kebele", self.k1_code, 2)])
+		# It may not ask for a wider level.
+		self.assertEqual(self._as_officer(officer, level="woreda"), [])
+
+	def test_a_woreda_desk_reads_its_kebeles_on_request(self):
+		officer = self.officers[0]
+		self._desk(officer, area=self.w1, department=self.d1)
+		rows = self._as_officer(officer, level="woreda,kebele")
+		self.assertEqual(
+			[(r["level"], r["code"], r["count"]) for r in rows],
+			[("woreda", self.w1_code, 2), ("kebele", self.k1_code, 2)],
+		)
 
 	def test_an_officer_on_no_desk_reads_nothing(self):
 		self.assertEqual(self._as_officer(self.officers[0]), [])
@@ -425,8 +456,8 @@ class TestAdminLevelScope(AdminLevelFixture):
 		for row in self._as_officer(officer):
 			self.assertEqual(set(row), ROW_KEYS)
 
-	def test_a_woreda_desk_does_not_widen_the_other_charts(self):
-		"""The daily rollup has no Woreda column: other charts keep reading such a desk as nothing."""
+	def test_a_woreda_desk_reads_the_other_charts_over_its_woreda(self):
+		"""Every rollup has the Woreda, so the other charts read such a desk's own cases."""
 		officer = self.officers[0]
 		self._desk(officer, area=self.w1, department=self.d1)
 		frappe.set_user(officer)
@@ -434,7 +465,16 @@ class TestAdminLevelScope(AdminLevelFixture):
 		self.assertEqual(res["status"], "success", res)
 		self.assertEqual(res["meta"]["errors"], {})
 		total = next(r["value"] for r in res["data"]["grvKpis"] if r["metric"] == "total")
-		self.assertEqual(total, 0)
+		self.assertEqual(total, 2)
+		self.assertEqual(res["data"]["grvMonthlyTrend"][-1]["submitted"], 2)
+
+	def test_a_kebele_desk_reads_the_other_charts_over_its_kebele(self):
+		officer = self.officers[0]
+		self._desk(officer, area=self.k2, department=self.d1)
+		frappe.set_user(officer)
+		res = charts_api.get_charts(charts="grvKpis")
+		total = next(r["value"] for r in res["data"]["grvKpis"] if r["metric"] == "total")
+		self.assertEqual(total, 1)
 
 	def test_caller_scope_names_the_level_of_each_desk(self):
 		desks = (

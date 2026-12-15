@@ -3115,9 +3115,11 @@ paths:
 
         An admin may ask for any chart. An officer gets the public (counts only) charts, narrowed
 
-        to the cases inside their RBAC desks; an admin-only chart id is as unknown to them as a
+        to their DA registry Woreda or Kebele when their IAM client role calls for it, else to the
 
-        mistyped one. An officer on no usable desk reads zeros.
+        cases inside their RBAC desks; an admin-only chart id is as unknown to them as a mistyped
+
+        one. An officer on no usable desk, or whose registry location cannot be had, reads zeros.
 
 
         A chart that fails comes back as `data[<id>] = null` with its error in

@@ -41,7 +41,7 @@ Created outside Git, in namespace `grievance`:
 writes them into the database on every install and upgrade (`oan_grievance_service.setup.site_settings.sync`).
 It is empty on dev: the rows come from the seed.
 
-The same Job writes the `Grievance Settings` fields named in `farmerRegistry`, `mdsGeography` and `guestAccess`.
+The same Job writes the `Grievance Settings` fields named in `farmerRegistry`, `daRegistry`, `mdsGeography` and `guestAccess`.
 `guestAccess` sets only `guest_access_base_url` (`https://grievance.<global.baseDomain>`, the portal host).
 The access link's lockout, rate limits and ending statuses are left to a System Manager in Desk; an environment
 that sets one in `guestAccess` overwrites the Desk value on every upgrade.

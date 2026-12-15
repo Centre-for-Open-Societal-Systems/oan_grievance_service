@@ -243,8 +243,8 @@ class TestSnapshotHistoryCompaction(FrappeTestCase):
 			dashboard_rollup.SNAPSHOT,
 			("snapshot_date", *dashboard_rollup.SNAPSHOT_FIELDS),
 			[
-				(self.day, "Resolved", "XX01", self.category, "", "a@t.local", 0, 1, "", 2, 0, None),
-				(self.day, "Resolved", "XX01", self.category, "", "b@t.local", 0, 1, "", 3, 0, None),
+				(self.day, "Resolved", "XX01", self.category, "", "a@t.local", 0, 1, "", 2, 0, None, "", ""),
+				(self.day, "Resolved", "XX01", self.category, "", "b@t.local", 0, 1, "", 3, 0, None, "", ""),
 				(
 					self.day,
 					"Submitted",
@@ -258,6 +258,8 @@ class TestSnapshotHistoryCompaction(FrappeTestCase):
 					1,
 					1,
 					self.oldest,
+					"",
+					"",
 				),
 			],
 		)
@@ -317,7 +319,7 @@ class TestAssignedScope(FrappeTestCase):
 		dashboard_rollup._insert(
 			dashboard_rollup.SNAPSHOT,
 			("snapshot_date", *dashboard_rollup.SNAPSHOT_FIELDS),
-			[(self.day, C.STATE_RESOLVED, "XX01", self.category, "", "", 0, 0, "", 3, 0, None)],
+			[(self.day, C.STATE_RESOLVED, "XX01", self.category, "", "", 0, 0, "", 3, 0, None, "", "")],
 		)
 		self.mine = (dashboard.Clause(assigned_to=("a@t.local",)),)
 		self.with_desk = (dashboard.Clause(assigned_dept="Some Desk"), *self.mine)

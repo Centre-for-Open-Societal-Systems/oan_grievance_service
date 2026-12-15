@@ -1,6 +1,6 @@
-{{- if or .Values.iamServices .Values.farmerRegistry .Values.mdsGeography .Values.guestAccess .Values.attachmentStorageSecret }}
+{{- if or .Values.iamServices .Values.farmerRegistry .Values.daRegistry .Values.mdsGeography .Values.guestAccess .Values.attachmentStorageSecret }}
 {{- /*
-Writes iamServices (`OAN IAM Service` rows), and farmerRegistry, mdsGeography and guestAccess (fields of `Grievance Settings`) into the DB of the site on every install and upgrade, the
+Writes iamServices (`OAN IAM Service` rows), and farmerRegistry, daRegistry, mdsGeography and guestAccess (fields of `Grievance Settings`) into the DB of the site on every install and upgrade, the
 way the OpenG2P IAM seeds its login_providers table from its values. Nothing goes into site_config.json.
 
 The Secret holds the rows after tpl, so hosts follow global.baseDomain. The Job waits until create-site
@@ -25,6 +25,7 @@ type: Opaque
 stringData:
   iam_services.json: {{ tpl (toJson (default list .Values.iamServices)) . | quote }}
   farmer_registry.json: {{ tpl (toJson (default dict .Values.farmerRegistry)) . | quote }}
+  da_registry.json: {{ tpl (toJson (default dict .Values.daRegistry)) . | quote }}
   mds_geography.json: {{ tpl (toJson (default dict .Values.mdsGeography)) . | quote }}
   guest_access.json: {{ tpl (toJson (default dict .Values.guestAccess)) . | quote }}
 ---
@@ -65,6 +66,7 @@ spec:
           for attempt in $(seq 1 {{ $job.attempts }}); do
             if bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync &&
                bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_farmer_registry &&
+               bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_da_registry &&
                bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_mds_geography &&
                bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_guest_access &&
                bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_attachment_settings &&
@@ -87,6 +89,11 @@ spec:
             secretKeyRef:
               name: {{ $fullname }}-site-settings
               key: farmer_registry.json
+        - name: OAN_DA_REGISTRY
+          valueFrom:
+            secretKeyRef:
+              name: {{ $fullname }}-site-settings
+              key: da_registry.json
         - name: OAN_MDS_GEOGRAPHY
           valueFrom:
             secretKeyRef:

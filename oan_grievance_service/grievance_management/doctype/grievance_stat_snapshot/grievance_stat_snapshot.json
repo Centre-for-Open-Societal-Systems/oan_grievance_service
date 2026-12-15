@@ -9,6 +9,8 @@
   "snapshot_date",
   "status",
   "region",
+  "woreda",
+  "kebele",
   "service_category",
   "assigned_dept",
   "assigned_to",
@@ -41,6 +43,20 @@
    "fieldtype": "Data",
    "in_standard_filter": 1,
    "label": "Region"
+  },
+  {
+   "description": "Code of the Woreda the case was filed under (its name when the Woreda has no code); empty when the area sits under no Woreda, and on days kept from before the column existed.",
+   "fieldname": "woreda",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Woreda"
+  },
+  {
+   "description": "Code of the Kebele the case was filed under (its name when the Kebele has no code). Today's rows only: a past day's rows are folded without it.",
+   "fieldname": "kebele",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Kebele"
   },
   {
    "fieldname": "service_category",
@@ -105,7 +121,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-04 10:00:00.000000",
+ "modified": "2026-12-15 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Management",
  "name": "Grievance Stat Snapshot",

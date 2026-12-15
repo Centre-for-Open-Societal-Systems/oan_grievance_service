@@ -10,7 +10,7 @@
  "issingle": 1,
  "track_changes": 1,
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-15 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Management",
  "name": "Grievance Settings",
@@ -93,6 +93,13 @@
   "sec_farmer_registry",
   "farmer_registry_url",
   "farmer_register_id",
+  "sec_da_registry",
+  "da_registry_url",
+  "da_register_id",
+  "col_da_registry",
+  "iam_client_name",
+  "woreda_scope_role",
+  "kebele_scope_role",
   "sec_identity",
   "national_id_pattern",
   "national_id_format_hint",
@@ -209,6 +216,51 @@
    "fieldname": "farmer_register_id",
    "fieldtype": "Data",
    "label": "Farmer Register ID"
+  },
+  {
+   "description": "Scopes the dashboard charts of a non-admin caller who holds the Woreda or Kebele role below to the Work location of their own record in the DA registry. A caller with neither role keeps the scope of their desks. Grievance Admins are never scoped.",
+   "fieldname": "sec_da_registry",
+   "fieldtype": "Section Break",
+   "label": "DA Registry (Dashboard Scope)"
+  },
+  {
+   "description": "Base URL of the DA Registry Staff API. While blank, a caller holding the Woreda or Kebele role reads empty charts: their location cannot be found, and the scope is never widened.",
+   "fieldname": "da_registry_url",
+   "fieldtype": "Data",
+   "label": "Staff API URL",
+   "options": "URL"
+  },
+  {
+   "default": "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90",
+   "description": "The DA register, sent as register_id and subject_register_id.",
+   "fieldname": "da_register_id",
+   "fieldtype": "Data",
+   "label": "DA Register ID"
+  },
+  {
+   "fieldname": "col_da_registry",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "oan-client",
+   "description": "The IAM client (Keycloak client id) whose roles below are read from the caller's token.",
+   "fieldname": "iam_client_name",
+   "fieldtype": "Data",
+   "label": "IAM Client Name"
+  },
+  {
+   "default": "Supervisor",
+   "description": "A caller with this client role reads the charts of their Woreda only.",
+   "fieldname": "woreda_scope_role",
+   "fieldtype": "Data",
+   "label": "Woreda Scope Role"
+  },
+  {
+   "default": "OAN Administrator",
+   "description": "A caller with this client role reads the charts of their Kebele only. It wins over the Woreda role when a caller holds both.",
+   "fieldname": "kebele_scope_role",
+   "fieldtype": "Data",
+   "label": "Kebele Scope Role"
   },
   {
    "fieldname": "sec_identity",

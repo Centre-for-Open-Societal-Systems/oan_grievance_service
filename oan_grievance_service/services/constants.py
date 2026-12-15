@@ -71,6 +71,7 @@ REFERENCE_CACHE_SECONDS = 300
 AREA_LEVEL_COUNTRY = "Country"
 AREA_LEVEL_REGION = "Region"
 AREA_LEVEL_WOREDA = "Woreda"
+AREA_LEVEL_KEBELE = "Kebele"
 
 
 # Notification event codes. Each is the "method" on one core Notification record per
