@@ -172,18 +172,30 @@ showing less:
 ### DA registry scope (STG-540)
 
 A non-admin caller who is in the DA register is scoped by where they work there rather than by
-their desks (`services.da_registry`, `dashboard.request_scope`). The registry decides the level:
-no IAM role name is read.
+their desks (`dashboard.request_scope`). The registry decides the level: no IAM role name is
+read.
+
+The person comes from the DA profile service, `services.da_profile`, which any feature can use
+(user management, routing, assignment): `get_profile(user)` returns a `Profile` with the DA-ID and
+record id, name, email, phone, `position`, status, `reports_to` and the location codes, and
+`Profile.scope()` gives the lowest level and its code. Positions are read only there. Its rules
+hold for every caller:
+
+- The record is read from the DA Registry Staff API (`Staff API URL`, `DA Register ID`) with the
+  caller's own token: by the `da_record_id` claim (`get_subject_record`), else by their DA-ID
+  (`search_in_a_register`, exact match only, then `get_subject_record`). Reading other people (a
+  sync) will need a service account; it is not wired yet.
+- A profile is cached per user for five minutes; a failed lookup is not cached.
+- No record (None) and a registry that cannot answer (`RegistryUnavailable`) both mean "nothing",
+  never "no limit". An inactive record is returned, with no scope.
+
+For the dashboard:
 
 1. **Who:** a caller with a DA identity, the `da_record_id` or `da_id` claim of their IAM token,
    or `User.da_registry_id`. Anyone else keeps their desks, as above.
-2. Their own DA record is read from the DA Registry Staff API (`Staff API URL`, `DA Register ID`)
-   with their own token: by the `da_record_id` claim (`get_subject_record`), else by their DA-ID
-   (`search_in_a_register`, exact match only). Only an active record counts. The location is
-   cached per user for five minutes; a failed lookup is not cached.
-3. **Where:** the lowest level of the record's Work location. The registry stores it only as deep
-   as the person's position (rule `oan-location-depth`), and `geo_lowest_level_value_id` says how
-   deep it goes (the `<level>_code` fields are the fallback):
+2. **Where:** `Profile.scope()`, the lowest level of the record's Work location. The registry
+   stores it only as deep as the person's position (rule `oan-location-depth`), and
+   `geo_lowest_level_value_id` says how deep it goes (the `<level>_code` fields are the fallback):
 
    | Position                         | Stored down to | Charts read               |
    | -------------------------------- | -------------- | ------------------------- |

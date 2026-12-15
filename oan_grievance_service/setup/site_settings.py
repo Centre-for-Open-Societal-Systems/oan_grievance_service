@@ -90,7 +90,7 @@ def sync_farmer_registry():
 
 
 def sync_da_registry():
-	"""Set the DA Registry (Dashboard Scope) fields of `Grievance Settings` from $OAN_DA_REGISTRY (STG-540).
+	"""Set the DA Registry fields of `Grievance Settings` from $OAN_DA_REGISTRY (STG-540).
 
 	Keys are the DocType's field names; the fields it names are set and the others are left as they are.
 	"""

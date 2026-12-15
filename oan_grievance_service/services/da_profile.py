@@ -1,31 +1,36 @@
 # Copyright (c) 2026, COSS - Centre for Open Societal Systems and contributors
 # For license information, please see license.txt
 
-"""Where a DA Services user works, from the DA registry (Staff API), to scope their dashboard.
+"""DA and staff profiles from the DA registry (Staff API).
 
-The registry decides a non-admin caller's dashboard scope (STG-540):
+Everyone in the DA register (development agents, supervisors, officers, the administrator) has a
+Keycloak account linked to their record, by the `da_record_id` attribute and by their DA-ID, and is
+a `User` here (`User.da_registry_id`). This module reads that person's profile. It knows nothing of
+what a caller does with it: the dashboard reads `Profile.scope()` (STG-540); user management,
+routing and assignment can read the same profile without a second integration.
 
-- Who: a caller with a DA identity, the `da_record_id` claim (the record's internal id, which the
-  registry puts on the Keycloak account), the `da_id` claim, or `User.da_registry_id` (their
-  DA-ID). Anyone else keeps their RBAC desks.
-- Where: the lowest level the Work location of their own active record reaches. The registry
-  stores it only as deep as the person's position (`oan-location-depth`): a Kebele for a
-  development agent or senior DA, a Woreda for a supervisor, a Zone for an executive officer,
-  none for an administrator or communication officer. So the position decides the level, and no
-  IAM role name is read here.
+Rules every caller inherits:
 
-The caller's own IAM token is forwarded, as for the farmer registry: the registry sees the
-person, not this service. A location is cached per user for LOCATION_TTL seconds; a failed
-lookup is never cached, so the next request asks again.
+- A profile is cached per user for PROFILE_TTL seconds. A failed lookup is never cached, so the
+  next request asks again.
+- `get_profile` returns None when the person has no record, and raises RegistryUnavailable when the
+  registry cannot say. Callers must read both as "nothing", never as "no limit".
+- An inactive record is still returned, so a caller can see the status; its `scope()` is None.
+- The caller's own IAM token is forwarded, as for the farmer registry: it reads that person's own
+  profile. Reading other people (a sync) needs a service account with its own permissions, which
+  is not wired here yet.
+
+App roles stay in this service: the profile carries the registry's `position` and location, never
+its roles (`da-registry-staff-portal`, `DP_*`), which are for the registry's own API.
 
 The area codes are the Master Data P-codes the grievance area tree is keyed by too (Zone `ET0101`,
-Woreda `ET010101`, Kebele `ET010101101001`), so a Woreda or Kebele code from the registry is a
-dashboard rollup key as is, and a Zone code finds the Zone in the area tree.
+Woreda `ET010101`, Kebele `ET010101101001`).
 """
 
+import dataclasses
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import frappe
 import requests
@@ -36,7 +41,8 @@ from oan_auth_service.api import operational_log as oplog
 SEARCH_PATH = "/register-data/search_in_a_register"
 RECORD_PATH = "/register-data/get_subject_record"
 TIMEOUT_SECONDS = 10
-LOCATION_TTL = 5 * 60
+PROFILE_TTL = 5 * 60
+CACHE_PREFIX = "grievance:da_profile:"
 # The Staff API rejects any request whose pagination block lacks these, even for a single-record read.
 EMPTY_PAGINATION = {"current_page": 1, "page_size": 20, "sort_by": "", "filter_by": "", "search_text": ""}
 
@@ -44,14 +50,14 @@ EMPTY_PAGINATION = {"current_page": 1, "page_size": 20, "sort_by": "", "filter_b
 RECORD_ID_CLAIM = "da_record_id"
 DA_ID_CLAIM = "da_id"
 DA_ID_FIELD = "da_registry_id"
-DA_ID_PREFIX = "DA-"
 ACTIVE = "ACTIVE"
 
 # The default of the Grievance Settings field: a Single's new field holds nothing until the
 # settings are saved, so a blank reads as the default.
 DEFAULT_REGISTER_ID = "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90"
 
-ZONE, WOREDA, KEBELE = "zone", "woreda", "kebele"
+REGION, ZONE, WOREDA, KEBELE = "region", "zone", "woreda", "kebele"
+GEO_LEVELS = (REGION, ZONE, WOREDA, KEBELE)
 
 
 class RegistryUnavailable(Exception):
@@ -75,6 +81,36 @@ class Location:
 		return None
 
 
+@dataclass(frozen=True)
+class Profile:
+	"""One person of the DA register, as their record has them."""
+
+	record_id: str
+	da_id: str
+	full_name: str = ""
+	first_name: str = ""
+	middle_name: str = ""
+	last_name: str = ""
+	email: str = ""
+	phone: str = ""
+	position: str = ""
+	status: str = ""
+	reports_to: str = ""
+	location: Location = field(default_factory=Location)
+
+	@property
+	def active(self) -> bool:
+		return self.status.upper() in ("", ACTIVE)
+
+	def scope(self) -> tuple[str, str] | None:
+		"""(level, code) of the place this person works for: the lowest level of their Work
+		location, which the registry stores only as deep as their position allows
+		(`oan-location-depth`): a Kebele for a development agent or senior DA, a Woreda for a
+		supervisor, a Zone for an executive officer, none for an administrator or communication
+		officer. None for an inactive record or one without a location."""
+		return self.location.lowest() if self.active else None
+
+
 def settings() -> frappe._dict:
 	"""The DA Registry fields of Grievance Settings, defaults filled in for blanks."""
 	doc = frappe.get_cached_doc("Grievance Settings")
@@ -82,6 +118,62 @@ def settings() -> frappe._dict:
 		url=(doc.get("da_registry_url") or "").strip().rstrip("/"),
 		register_id=(doc.get("da_register_id") or "").strip() or DEFAULT_REGISTER_ID,
 	)
+
+
+def has_identity(user: str | None = None) -> bool:
+	"""Whether the caller is in the DA register: a record id or DA-ID names their record."""
+	return any(_identity(user or frappe.session.user))
+
+
+def get_profile(user: str | None = None) -> Profile | None:
+	"""The DA register profile of `user` (the session user by default), or None when they have no
+	record. Raises RegistryUnavailable when the registry cannot say."""
+	user = user or frappe.session.user
+	key = f"{CACHE_PREFIX}{user}"
+	cached = _from_cache(frappe.cache.get_value(key))
+	if cached:
+		return cached
+
+	profile = _fetch(user)
+	if profile:
+		frappe.cache.set_value(key, dataclasses.asdict(profile), expires_in_sec=PROFILE_TTL)
+	return profile
+
+
+def forget(user: str) -> None:
+	"""Drop the cached profile of `user`, for example after their record was changed."""
+	frappe.cache.delete_value(f"{CACHE_PREFIX}{user}")
+
+
+def profile_from_record(record: dict) -> Profile:
+	"""A Profile from a full register record (`get_subject_record`)."""
+	names = [_text(record.get(k)) for k in ("first_name", "middle_name", "last_name")]
+	reports_to = record.get("reports_to")
+	if isinstance(reports_to, dict):  # the widget's {"value": ..., "reason": ...} shape
+		reports_to = reports_to.get("value")
+	return Profile(
+		record_id=_text(record.get("internal_record_id")),
+		da_id=_text(record.get("functional_record_id")),
+		full_name=_text(record.get("record_name")) or " ".join(n for n in names if n),
+		first_name=names[0],
+		middle_name=names[1],
+		last_name=names[2],
+		email=_text(record.get("email")),
+		phone=_text(record.get("mobile_number")),
+		position=_text(record.get("position")),
+		status=_text(record.get("record_status")),
+		reports_to=_text(reports_to),
+		location=_location_of(record),
+	)
+
+
+def _from_cache(value) -> Profile | None:
+	if not isinstance(value, dict):
+		return None
+	try:
+		return Profile(**{**value, "location": Location(**value.get("location") or {})})
+	except TypeError:  # cached by an older shape of Profile
+		return None
 
 
 def _claims() -> dict:
@@ -100,31 +192,7 @@ def _identity(user: str) -> tuple[str, str]:
 	return record_id, da_id
 
 
-def has_identity(user: str | None = None) -> bool:
-	"""Whether the caller is in the DA register: a record id or DA-ID names their record. Such a
-	caller is scoped by the registry, whatever their desks."""
-	return any(_identity(user or frappe.session.user))
-
-
-def caller_location(user: str | None = None) -> Location | None:
-	"""The Work location of the caller's own active DA record, or None when they have none.
-
-	Raises RegistryUnavailable when the registry cannot say. Callers must read both outcomes as
-	"no data", never as "no limit".
-	"""
-	user = user or frappe.session.user
-	key = f"grievance:da_location:{user}"
-	cached = frappe.cache.get_value(key)
-	if cached:
-		return Location(**cached)
-
-	location = _lookup(user)
-	if location:
-		frappe.cache.set_value(key, location.__dict__, expires_in_sec=LOCATION_TTL)
-	return location
-
-
-def _lookup(user: str) -> Location | None:
+def _fetch(user: str) -> Profile | None:
 	conf = settings()
 	if not conf.url:
 		raise RegistryUnavailable("not_configured")
@@ -134,29 +202,20 @@ def _lookup(user: str) -> Location | None:
 		return None
 
 	session = _forwarded_session()
-	if record_id:
-		record = _post(
-			session,
-			f"{conf.url}{RECORD_PATH}",
-			{"subject_register_id": conf.register_id, "subject_record_id": record_id},
-		)
-	else:
-		record = _find_by_da_id(session, conf, da_id)
+	if not record_id:
+		# A search item carries the DA-ID and name only: open the record it names.
+		hit = _find_by_da_id(session, conf, da_id)
+		record_id = _text(hit.get("internal_record_id")) if hit else ""
+		if not record_id:
+			return None
+	record = _post(
+		session,
+		f"{conf.url}{RECORD_PATH}",
+		{"subject_register_id": conf.register_id, "subject_record_id": record_id},
+	)
 	if not isinstance(record, dict) or not record:
 		return None
-	if _text(record.get("record_status")).upper() not in ("", ACTIVE):
-		return None
-
-	location = _location_of(record)
-	if not location.lowest() and record.get("internal_record_id") and not record_id:
-		# A search item may leave the codes out; the record itself carries all four.
-		full = _post(
-			session,
-			f"{conf.url}{RECORD_PATH}",
-			{"subject_register_id": conf.register_id, "subject_record_id": record["internal_record_id"]},
-		)
-		location = _location_of(full if isinstance(full, dict) else {})
-	return location
+	return profile_from_record(record)
 
 
 def _find_by_da_id(session: requests.Session, conf, da_id: str) -> dict | None:
@@ -186,14 +245,13 @@ def _location_of(record: dict) -> Location:
 	record without it falls back to the `<level>_code` fields. A Woreda is never derived from a
 	Kebele code, nor a Zone from a Woreda code.
 	"""
-	codes = {level: _text(record.get(f"{level}_code")) for level in ("region", ZONE, WOREDA, KEBELE)}
+	codes = {level: _text(record.get(f"{level}_code")) for level in GEO_LEVELS}
 	level, _sep, code = _text(record.get("geo_lowest_level_value_id")).partition("-")
-	order = ("region", ZONE, WOREDA, KEBELE)
-	if code and level in order:
+	if code and level in GEO_LEVELS:
 		codes[level] = code
-		for deeper in order[order.index(level) + 1 :]:
+		for deeper in GEO_LEVELS[GEO_LEVELS.index(level) + 1 :]:
 			codes[deeper] = ""
-	return Location(region=codes["region"], woreda=codes[WOREDA], kebele=codes[KEBELE], zone=codes[ZONE])
+	return Location(region=codes[REGION], woreda=codes[WOREDA], kebele=codes[KEBELE], zone=codes[ZONE])
 
 
 def _text(value) -> str:

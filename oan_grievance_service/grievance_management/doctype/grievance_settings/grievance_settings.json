@@ -10,7 +10,7 @@
  "issingle": 1,
  "track_changes": 1,
  "links": [],
- "modified": "2026-12-15 14:00:00.000000",
+ "modified": "2026-12-15 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Management",
  "name": "Grievance Settings",
@@ -214,10 +214,10 @@
    "label": "Farmer Register ID"
   },
   {
-   "description": "Scopes the dashboard charts of a non-admin caller with a DA-ID (a da_record_id or da_id claim in their IAM token, or the DA Registry ID on their user) to the lowest level of the Work location of their own active record in the DA registry: Kebele, else Woreda, else the Woredas of their Zone. A record with no location reads nothing. Callers without a DA-ID keep the scope of their desks. Grievance Admins are never scoped.",
+   "description": "Where the profiles of DAs and staff (name, contact, position, Work location) are read from, for users with a DA-ID (a da_record_id or da_id claim in their IAM token, or the DA Registry ID on their user). Today the dashboard charts of such a non-admin user are scoped to the lowest level of their own active record's Work location: Kebele, else Woreda, else the Woredas of their Zone; a record with no location reads nothing. Users without a DA-ID keep the scope of their desks. Grievance Admins are never scoped.",
    "fieldname": "sec_da_registry",
    "fieldtype": "Section Break",
-   "label": "DA Registry (Dashboard Scope)"
+   "label": "DA Registry"
   },
   {
    "description": "Base URL of the DA Registry Staff API. While blank, a caller with a DA-ID reads empty charts: their location cannot be found, and the scope is never widened.",
