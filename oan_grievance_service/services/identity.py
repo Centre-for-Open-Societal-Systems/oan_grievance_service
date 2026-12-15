@@ -89,12 +89,16 @@ def _validate_registration_number(registration_number: str):
 DEFAULT_PHONE_REGION = "ET"
 
 
-def validate_mobile(v: str | None, fieldname: str = "contact_mobile") -> str:
+def validate_mobile(
+	v: str | None, fieldname: str = "contact_mobile", enforce_jurisdiction: bool = True
+) -> str:
 	"""Return E.164 mobile validated by phonenumbers (libphonenumber), or raise.
 
 	Uses the same library Frappe ships. National forms default to Ethiopia.
 	The parsed region must also appear in jurisdiction phone extensions so a
-	valid neighbouring ISD cannot slip SMS onto another network.
+	valid neighbouring ISD cannot slip SMS onto another network. A caller who reached the
+	helpline is real wherever they dialled from, so the IVR intake passes
+	`enforce_jurisdiction=False` and the number only has to be valid.
 	"""
 	from phonenumbers import (
 		NumberParseException,
@@ -148,7 +152,7 @@ def validate_mobile(v: str | None, fieldname: str = "contact_mobile") -> str:
 	from oan_grievance_service.api.v1._options import get_phone_extensions
 
 	allowed = {ext["code"] for ext in get_phone_extensions() if ext.get("code")}
-	if allowed and number_region and number_region not in allowed:
+	if enforce_jurisdiction and allowed and number_region and number_region not in allowed:
 		frappe.throw(
 			_("{0} belongs to a country outside the active jurisdiction. Use a number from: {1}.").format(
 				raw, ", ".join(sorted(allowed))

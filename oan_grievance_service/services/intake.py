@@ -134,7 +134,9 @@ def file_from_ivr(
 		get_fallback_type,
 	)
 
-	mobile = identity.validate_mobile(assemble_phone_number(phone_number, country_code=country_code))
+	mobile = identity.validate_mobile(
+		assemble_phone_number(phone_number, country_code=country_code), enforce_jurisdiction=False
+	)
 
 	# Namespaced so a call id can never collide with another channel's submission uuid.
 	submission_uuid = f"ivr:{external_ref_id}" if external_ref_id else frappe.generate_hash(length=32)
