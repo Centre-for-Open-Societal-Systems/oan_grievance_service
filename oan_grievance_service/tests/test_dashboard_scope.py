@@ -155,12 +155,15 @@ class TestOfficerChartScope(FrappeTestCase):
 		self._desk(self.officer, area=self.other_region_area, department=self.dept)
 		self.assertEqual(self._kpi_total(self.officer), 0)
 
-	def test_a_desk_below_region_level_counts_nothing(self):
-		"""The rollups cannot narrow a region, so the desk is not widened to it."""
+	def test_a_desk_below_region_level_counts_only_its_own_area(self):
+		"""Every rollup has the Woreda and Kebele, so a desk on the cases' own Woreda or Kebele reads
+		them. A desk on an area the rollups do not key reads nothing, never its whole region."""
 		if self.leaf == self.region_area:
 			self.skipTest("the fixture area is itself a region")
 		self._desk(self.officer, area=self.leaf, department=self.dept)
-		self.assertEqual(self._kpi_total(self.officer), 0)
+		level = frappe.db.get_value("Grievance Administrative Area", self.leaf, "level_name")
+		expected = 2 if level in (C.AREA_LEVEL_WOREDA, C.AREA_LEVEL_KEBELE) else 0
+		self.assertEqual(self._kpi_total(self.officer), expected)
 
 	def test_a_desk_narrowed_by_grievance_type_counts_nothing(self):
 		self._desk(

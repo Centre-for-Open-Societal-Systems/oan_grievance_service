@@ -8,7 +8,7 @@ into small tables every 15 minutes, and again as soon as a case is filed or chan
 (`request_refresh`), and services.dashboard answers every chart from those:
 
 - Grievance Stat Daily: events per day (filed, resolved, rejected, feedback) by
-  region, category, department and assignee, and how many of the cases filed that day have
+  region, woreda, kebele, category, department and assignee, and how many of the cases filed that day have
   been escalated, and given a public officer update, since. Events never move once
   they happen, so a refresh rebuilds only the last few days, plus the filing day of
   each older case just escalated, first answered or moved to another assignee (at most
@@ -17,15 +17,19 @@ into small tables every 15 minutes, and again as soon as a case is filed or chan
 - Grievance Stat Snapshot: how many cases stood in each status on a day, by the
   same dimensions plus the escalation flag, whether a desk holds the case, and SLA state. Today's rows are
   replaced on every refresh; earlier days stay as they were at midnight, which is
-  the only record of past status counts. Today's rows are also split by assignee; a past
-  day's are folded to one per group without it, so the history stays as small as it was.
-- Grievance Stat Area: how many cases stand in each Region and Woreda, by category and
-  department. Only today's: every refresh replaces the whole table. Woreda is a dimension of
-  its own rather than a column of the snapshot, which would multiply every retained day.
+  the only record of past status counts. Today's rows are also split by assignee and Kebele; a
+  past day's are folded to one per group without them, so the history grows by Woreda only.
+- Grievance Stat Area: how many cases stand in each Region, Woreda and Kebele, by category and
+  department. Only today's: every refresh replaces the whole table. It is what grvByAdminLevel
+  counts.
 
 The assignee (`assigned_to`) is a dimension of all three, so an officer's dashboard can count the
 cases assigned to them and their team, as their case list does. It is the assignee now: a daily
 row is rebuilt with the current one, which is why moving a case rebuilds its filing day.
+
+The Woreda and Kebele are dimensions of all three too, so a caller scoped to a Woreda or a Kebele
+(an RBAC desk there, or a location from the DA registry) reads every chart over their own place.
+Snapshot days kept from before the Woreda column existed have none; see `woreda_history_from`.
 
 Only counts, sums and minimums are stored. Rates and averages are worked out when
 a chart is read, so every filter combination stays exact.
@@ -51,6 +55,8 @@ AREA = "Grievance Stat Area"
 # Where the time of the last completed refresh is kept, as a system default: it is
 # what every chart reports as its as_of.
 AS_OF_DEFAULT = "grievance_dashboard_as_of"
+# The first day whose snapshot rows carry the Woreda, as a system default; see woreda_history_from.
+WOREDA_HISTORY_DEFAULT = "grievance_dashboard_woreda_history_from"
 
 # Keeping the rollups current without two runs on the same rows. Each of these is a Redis key
 # that is either there or not; see `request` for how they work together.
@@ -84,7 +90,7 @@ AT_RISK_HOURS = 24
 SATISFIED_RATING = 4
 _EPOCH = "2000-01-01"
 
-DAILY_DIMENSIONS = ("region", "service_category", "assigned_dept", "assigned_to")
+DAILY_DIMENSIONS = ("region", "woreda", "kebele", "service_category", "assigned_dept", "assigned_to")
 DAILY_METRICS = (
 	"submitted_count",
 	"resolved_count",
@@ -97,9 +103,19 @@ DAILY_METRICS = (
 	"feedback_count",
 	"feedback_satisfied_count",
 )
-# Cases per Region and Woreda, with the desk dimensions a scope filters on. Only the rows of
-# the moment: every refresh replaces the table, no history is kept.
-AREA_FIELDS = ("region", "woreda", "service_category", "assigned_dept", "assigned_to", "grievance_count")
+# Cases per Region, Woreda and Kebele, with the desk dimensions a scope filters on. Only the rows
+# of the moment: every refresh replaces the table, no history is kept.
+# Rows are written by name, so the order here is only the order of a tuple given to `_insert`;
+# the Kebele (and the snapshot's Woreda) came last, after the fields older callers name.
+AREA_FIELDS = (
+	"region",
+	"woreda",
+	"service_category",
+	"assigned_dept",
+	"assigned_to",
+	"grievance_count",
+	"kebele",
+)
 SNAPSHOT_FIELDS = (
 	"status",
 	"region",
@@ -112,6 +128,8 @@ SNAPSHOT_FIELDS = (
 	"grievance_count",
 	"dup_pending_count",
 	"oldest_open_creation",
+	"woreda",
+	"kebele",
 )
 
 # GROUP BY is positional: MariaDB resolves a GROUP BY name against the tables
@@ -132,20 +150,35 @@ def _count_if(condition):
 	return Sum(Case().when(condition, 1).else_(0))
 
 
+def _area_key(area):
+	"""How the rollups key a Woreda or Kebele ancestor: its code, or its name when the registry gave
+	it none. Keep in step with grievance_administrative_area.rollup_key."""
+	return Case().when(Coalesce(area.code, "") != "", area.code).else_(Coalesce(area.name, ""))
+
+
 def _grievances():
-	"""Grievance joined to its filing area and that area's region."""
+	"""Grievance joined to its filing area and that area's Region, Woreda and Kebele ancestors."""
 	g = frappe.qb.DocType("Grievance", alias="g")
 	a = frappe.qb.DocType("Grievance Administrative Area", alias="a")
 	r = frappe.qb.DocType("Grievance Administrative Area", alias="r")
+	w = frappe.qb.DocType("Grievance Administrative Area", alias="w")
+	k = frappe.qb.DocType("Grievance Administrative Area", alias="k")
 	query = (
 		frappe.qb.from_(g)
 		.join(a)
 		.on(a.name == g.administrative_area)
 		.left_join(r)
-		.on((r.level_name == "Region") & a.lft.between(r.lft, r.rgt))
+		.on((r.level_name == C.AREA_LEVEL_REGION) & a.lft.between(r.lft, r.rgt))
+		.left_join(w)
+		.on((w.level_name == C.AREA_LEVEL_WOREDA) & a.lft.between(w.lft, w.rgt))
+		.left_join(k)
+		.on((k.level_name == C.AREA_LEVEL_KEBELE) & a.lft.between(k.lft, k.rgt))
 	)
 	dimensions = (
 		Coalesce(r.code, "").as_("region"),
+		# A case filed above Woreda (or Kebele) level has none: an empty key, which no scope names.
+		_area_key(w).as_("woreda"),
+		_area_key(k).as_("kebele"),
 		g.service_category,
 		Coalesce(g.assigned_dept, "").as_("assigned_dept"),
 		# What lets an officer's dashboard count the cases assigned to them and their team,
@@ -159,19 +192,6 @@ def live_states():
 	"""Every state a chart counts, in lifecycle order. A case in a retired state is left out
 	of every chart, so they all add up to the same total."""
 	return (*sla.open_states(), *C.RESOLVED_STATES, C.STATE_REJECTED, C.STATE_DUPLICATE)
-
-
-def _woreda(query):
-	"""`query` joined to the Woreda-level ancestor of the filing area, and that Woreda's key.
-
-	Keyed by code, as regions are, or by the area's name for a Woreda the registry gave no
-	code: keep in step with grievance_administrative_area.rollup_key.
-	"""
-	a = frappe.qb.DocType("Grievance Administrative Area", alias="a")
-	w = frappe.qb.DocType("Grievance Administrative Area", alias="w")
-	query = query.left_join(w).on((w.level_name == C.AREA_LEVEL_WOREDA) & a.lft.between(w.lft, w.rgt))
-	key = Case().when(Coalesce(w.code, "") != "", w.code).else_(Coalesce(w.name, ""))
-	return query, key.as_("woreda")
 
 
 def _has_desk(g):
@@ -313,11 +333,10 @@ def _snapshot_query(now):
 
 def _area_query():
 	g, query, dimensions = _grievances()
-	query, woreda = _woreda(query)
 	return (
-		query.select(*dimensions, woreda, Count("*").as_("grievance_count"))
+		query.select(*dimensions, Count("*").as_("grievance_count"))
 		.where(g.status.isin(list(live_states())))
-		.groupby(*_positions(len(dimensions) + 1))
+		.groupby(*_positions(len(dimensions)))
 	)
 
 
@@ -670,6 +689,17 @@ def _rebuild_daily(start, end, days=()):
 	return len(merged)
 
 
+def woreda_history_from():
+	"""The first day whose snapshot rows carry the Woreda, or None before any refresh wrote one.
+
+	Snapshot rows of an earlier day were kept before the column existed and hold no Woreda, so a
+	Woreda scope reads nothing there; dashboard._readable_snapshot_day reads that as "no data",
+	not as zero cases.
+	"""
+	value = frappe.db.get_default(WOREDA_HISTORY_DEFAULT)
+	return getdate(value) if value else None
+
+
 def _rebuild_snapshot(today, now):
 	rows = _snapshot_query(now).run(as_dict=True)
 	frappe.db.delete(SNAPSHOT, {"snapshot_date": today})
@@ -678,30 +708,43 @@ def _rebuild_snapshot(today, now):
 		("snapshot_date", *SNAPSHOT_FIELDS),
 		[(today, *(row[f] for f in SNAPSHOT_FIELDS)) for row in rows],
 	)
+	if not woreda_history_from():
+		frappe.db.set_default(WOREDA_HISTORY_DEFAULT, str(today))
 	_compact_history(today)
 	return len(rows)
 
 
 def _compact_history(today):
-	"""Fold each past day's snapshot rows to one per case group, without the assignee.
+	"""Fold each past day's snapshot rows to one per case group, without the assignee and Kebele.
 
-	Today's rows are split by assignee, for an officer's dashboard. The days kept as history
-	are not: split by assignee they would be as many rows as there are cases, every day, for
-	good, where the other dimensions need a few hundred. The rows add up the same either way,
-	so every chart that reads a past day without filtering on the assignee reads the same
-	numbers; one that does (an officer's own cases) has nothing to read there, see
+	Today's rows are split by assignee, for an officer's dashboard, and by Kebele, for a caller
+	scoped to one. The days kept as history are not: split by either they would come close to one
+	row per case, every day, for good. The Woreda is kept, which multiplies a day's rows by the
+	Woredas holding cases at most. The rows add up the same either way, so every chart that reads
+	a past day without filtering on the assignee or the Kebele reads the same numbers; one that does
+	(an officer's own cases, a Kebele scope) has nothing to read there, see
 	dashboard._readable_snapshot_day.
 	"""
 	S = frappe.qb.DocType(SNAPSHOT)
+	split = (S.assigned_to.notnull() & (S.assigned_to != "")) | (S.kebele.notnull() & (S.kebele != ""))
 	days = [
 		day
 		for (day,) in frappe.qb.from_(S)
 		.select(S.snapshot_date)
 		.distinct()
-		.where((S.snapshot_date < today) & S.assigned_to.notnull() & (S.assigned_to != ""))
+		.where((S.snapshot_date < today) & split)
 		.run()
 	]
-	grouped = ("status", "region", "service_category", "assigned_dept", "escalated", "has_desk", "sla_state")
+	grouped = (
+		"status",
+		"region",
+		"woreda",
+		"service_category",
+		"assigned_dept",
+		"escalated",
+		"has_desk",
+		"sla_state",
+	)
 	for day in days:
 		rows = (
 			frappe.qb.from_(S)
@@ -716,14 +759,15 @@ def _compact_history(today):
 			.run(as_dict=True)
 		)
 		frappe.db.delete(SNAPSHOT, {"snapshot_date": day})
-		_insert(SNAPSHOT, ("snapshot_date", *SNAPSHOT_FIELDS), [(day, *_without_assignee(r)) for r in rows])
+		_insert(SNAPSHOT, ("snapshot_date", *SNAPSHOT_FIELDS), [(day, *_folded(r)) for r in rows])
 
 
-def _without_assignee(row):
+def _folded(row):
 	# SUM() comes back as Decimal.
 	values = {
 		**row,
 		"assigned_to": "",
+		"kebele": "",
 		"grievance_count": int(row.grievance_count or 0),
 		"dup_pending_count": int(row.dup_pending_count or 0),
 	}
