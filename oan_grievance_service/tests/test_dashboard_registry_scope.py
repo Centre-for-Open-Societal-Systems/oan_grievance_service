@@ -1,7 +1,10 @@
 # Copyright (c) 2026, COSS - Centre for Open Societal Systems and Contributors
 # See license.txt
 
-"""STG-540: GET /v1/charts scoped by the caller's oan-client role and their DA registry location.
+"""STG-540: GET /v1/charts scoped by the caller's own record in the DA registry.
+
+A caller with a DA-ID reads the lowest level of their record's Work location, which the registry
+stores as deep as their position allows; no IAM role name is read.
 
 The registry is faked at the HTTP session (`da_registry._forwarded_session`), so the request
 envelope and the response parsing run for real. The caller's IAM principal is what the auth
@@ -60,12 +63,13 @@ class FakeRegistry:
 		return _response(next((r for r in self.records if r.get("internal_record_id") == wanted), None))
 
 
-def a_record(da_id, woreda="", kebele="", region="", **extra):
+def a_record(da_id, woreda="", kebele="", region="", zone="", **extra):
 	return {
 		"internal_record_id": f"rec-{da_id}",
 		"functional_record_id": da_id,
 		"record_status": "ACTIVE",
 		"region_code": region,
+		"zone_code": zone,
 		"woreda_code": woreda,
 		"kebele_code": kebele,
 		**extra,
@@ -97,11 +101,17 @@ class RegistryCase:
 		self.addCleanup(patcher.stop)
 		return registry
 
-	def _sign_in(self, user, *roles, client="oan-client", kind="iam", **claims):
+	def _sign_in(self, user, kind="iam", roles=(), **claims):
+		"""`user` signed in with a token of `kind` carrying `claims`. `roles` are oan-client roles:
+		they must not change the scope."""
 		frappe.set_user(user)
 		frappe.cache.delete_value(f"grievance:da_location:{user}")
 		frappe.local.oan_auth_issuer_kind = kind
-		frappe.local.oan_auth_claims = {"sub": f"sub-{user}", "client_roles": {client: list(roles)}, **claims}
+		frappe.local.oan_auth_claims = {
+			"sub": f"sub-{user}",
+			"client_roles": {"oan-client": list(roles)},
+			**claims,
+		}
 
 	def _sign_out(self):
 		frappe.local.oan_auth_issuer_kind = None
@@ -109,17 +119,13 @@ class RegistryCase:
 
 
 class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
-	"""Country > Region R > Woreda W1 (Kebele K1: 3 cases) and Woreda W2 (Kebele K2: 1 case)."""
+	"""Country > Region R > Zone Z > Woreda W1 (Kebele K1: 3 cases) and Woreda W2 (Kebele K2: 1)."""
 
 	def setUp(self):
 		super().setUp()
-		self._settings(
-			da_registry_url=REGISTRY_URL,
-			iam_client_name="oan-client",
-			woreda_scope_role="Supervisor",
-			kebele_scope_role="OAN Administrator",
-		)
+		self._settings(da_registry_url=REGISTRY_URL)
 		self.addCleanup(self._sign_out)
+		self.addCleanup(frappe.db.set_value, "User", self.officers[2], da_registry.DA_ID_FIELD, None)
 
 	def _charts(self, charts=f"{LEVEL_CHART},grvKpis", **params):
 		frappe.local.response = frappe._dict()
@@ -142,7 +148,7 @@ class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
 		registry = self._registry(a_record("DA-1", woreda=self.w1_code))
 		admin = a_user_with_role(C.ROLE_ADMIN, "gadmin")
 		self.addCleanup(frappe.delete_doc, "User", admin, force=True, ignore_permissions=True)
-		self._sign_in(admin, "Supervisor", da_id="DA-1")
+		self._sign_in(admin, da_id="DA-1")
 		res = self._charts(assigned_dept=",".join(self.mine))
 		levels = {level for level, _code, _n in self._levels(res)}
 		self.assertEqual(levels, set(dashboard.DEFAULT_LEVELS))
@@ -150,53 +156,101 @@ class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
 		self.assertEqual(res["meta"]["unavailable"], {})
 		self.assertEqual(registry.calls, [])
 
-	# Woreda (Supervisor) and Kebele (OAN Administrator)
-	# --------------------------------------------------
+	# The record's depth decides the level
+	# ------------------------------------
 
-	def test_a_supervisor_reads_only_their_woreda(self):
-		registry = self._registry(a_record("DA-1", woreda=self.w1_code, region=self.region_code))
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+	def test_a_record_down_to_a_woreda_reads_only_that_woreda(self):
+		"""A supervisor: the registry stores their Work location down to the Woreda."""
+		registry = self._registry(
+			a_record(
+				"DA-1",
+				woreda=self.w1_code,
+				region=self.region_code,
+				geo_lowest_level_value_id=f"woreda-{self.w1_code}",
+			)
+		)
+		self._sign_in(self.officers[0], da_id="DA-1")
 		res = self._charts()
 		self.assertEqual(self._levels(res), [("woreda", self.w1_code, 3)])
 		self.assertEqual(self._total(res), 3)
 		self.assertEqual(res["meta"]["unavailable"], {})
 		self.assertEqual([call for call, _payload in registry.calls], ["search_in_a_register"])
 
-	def test_a_supervisor_reads_the_kebeles_of_their_woreda_on_request(self):
+	def test_a_woreda_scope_reads_its_kebeles_on_request(self):
 		self._registry(a_record("DA-1", woreda=self.w2_code))
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		res = self._charts(charts=LEVEL_CHART, level="region,woreda,kebele")
 		self.assertEqual(self._levels(res), [("woreda", self.w2_code, 1), ("kebele", self.k2_code, 1)])
 
-	def test_an_oan_administrator_reads_only_their_kebele(self):
-		self._registry(a_record("DA-2", woreda=self.w1_code, kebele=self.k1_code))
-		self._sign_in(self.officers[1], "OAN Administrator", da_id="DA-2")
+	def test_a_record_down_to_a_kebele_reads_only_that_kebele(self):
+		"""A development agent or senior DA: down to the Kebele."""
+		self._registry(
+			a_record(
+				"DA-2",
+				woreda=self.w1_code,
+				kebele=self.k1_code,
+				geo_lowest_level_value_id=f"kebele-{self.k1_code}",
+			)
+		)
+		self._sign_in(self.officers[1], da_id="DA-2")
 		res = self._charts()
 		self.assertEqual(self._levels(res), [("kebele", self.k1_code, 3)])
 		self.assertEqual(self._total(res), 3)
 		self.assertEqual(self._levels(self._charts(charts=LEVEL_CHART, level="woreda")), [])
 
-	def test_both_roles_read_the_narrower_kebele(self):
-		self._registry(a_record("DA-3", woreda=self.w1_code, kebele=self.k1_code))
-		self._sign_in(self.officers[0], "Supervisor", "OAN Administrator", da_id="DA-3")
-		self.assertEqual(self._levels(self._charts()), [("kebele", self.k1_code, 3)])
+	def test_a_record_down_to_a_zone_reads_the_woredas_of_that_zone(self):
+		"""An executive officer: down to the Zone, which no rollup keeps, so its Woredas."""
+		self._registry(
+			a_record("DA-3", zone=self.zone_code, geo_lowest_level_value_id=f"zone-{self.zone_code}")
+		)
+		self._sign_in(self.officers[0], da_id="DA-3")
+		res = self._charts()
+		self.assertEqual(self._levels(res), [("woreda", self.w1_code, 3), ("woreda", self.w2_code, 1)])
+		self.assertEqual(self._total(res), 4)
+		self.assertEqual(res["meta"]["unavailable"], {})
+
+	def test_the_geo_id_decides_the_depth_over_a_deeper_code(self):
+		"""A supervisor's record never has a Kebele; a stray kebele_code is not read."""
+		self._registry(
+			a_record(
+				"DA-1",
+				woreda=self.w1_code,
+				kebele=self.k1_code,
+				geo_lowest_level_value_id=f"woreda-{self.w1_code}",
+			)
+		)
+		self._sign_in(self.officers[0], da_id="DA-1")
+		self.assertEqual(self._levels(self._charts()), [("woreda", self.w1_code, 3)])
+
+	def test_iam_client_roles_do_not_change_the_scope(self):
+		self._registry(a_record("DA-1", woreda=self.w1_code, kebele=self.k1_code))
+		for roles in ((), ("Supervisor",), ("OAN Administrator",), ("Supervisor", "OAN Administrator")):
+			with self.subTest(roles=roles):
+				self._sign_in(self.officers[0], roles=roles, da_id="DA-1")
+				self.assertEqual(self._levels(self._charts()), [("kebele", self.k1_code, 3)])
 
 	def test_every_public_chart_builds_under_a_registry_scope(self):
-		self._registry(a_record("DA-1", woreda=self.w1_code, kebele=self.k1_code))
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
-		res = self._charts(charts=",".join(dashboard.PUBLIC_CHARTS))
-		self.assertEqual(res["meta"]["errors"], {})
+		for record in (
+			a_record("DA-1", woreda=self.w1_code, kebele=self.k1_code),
+			a_record("DA-1", woreda=self.w1_code),
+			a_record("DA-1", zone=self.zone_code),
+		):
+			with self.subTest(record=record):
+				self._registry(record)
+				self._sign_in(self.officers[0], da_id="DA-1")
+				res = self._charts(charts=",".join(dashboard.PUBLIC_CHARTS))
+				self.assertEqual(res["meta"]["errors"], {})
 
 	def test_the_registry_scope_replaces_the_desks(self):
-		"""A desk on W2 does not widen a Supervisor of W1, nor does it narrow them."""
+		"""A desk on W2 does not widen a caller of W1, nor does it narrow them."""
 		self._desk(self.officers[0], area=self.w2, department=self.d1)
 		self._registry(a_record("DA-1", woreda=self.w1_code))
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		self.assertEqual(self._levels(self._charts()), [("woreda", self.w1_code, 3)])
 
 	def test_the_record_id_claim_opens_the_record_directly(self):
 		registry = self._registry(a_record("DA-4", woreda=self.w2_code))
-		self._sign_in(self.officers[0], "Supervisor", da_record_id="rec-DA-4")
+		self._sign_in(self.officers[0], da_record_id="rec-DA-4")
 		self.assertEqual(self._levels(self._charts()), [("woreda", self.w2_code, 1)])
 		((call, payload),) = registry.calls
 		self.assertEqual(call, "get_subject_record")
@@ -206,7 +260,7 @@ class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
 	def test_the_da_id_of_the_user_record_is_used_without_a_claim(self):
 		self._registry(a_record("DA-5", woreda=self.w1_code))
 		frappe.db.set_value("User", self.officers[2], da_registry.DA_ID_FIELD, "DA-5")
-		self._sign_in(self.officers[2], "Supervisor")
+		self._sign_in(self.officers[2])
 		self.assertEqual(self._levels(self._charts()), [("woreda", self.w1_code, 3)])
 
 	def test_a_search_item_without_codes_is_opened_for_them(self):
@@ -217,51 +271,28 @@ class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
 		patcher = patch.object(da_registry, "_forwarded_session", return_value=registry)
 		patcher.start()
 		self.addCleanup(patcher.stop)
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-6")
+		self._sign_in(self.officers[0], da_id="DA-6")
 		self.assertEqual(self._levels(self._charts()), [("woreda", self.w2_code, 1)])
 
-	# Configurable client and roles
+	# Who is scoped by the registry
 	# -----------------------------
 
-	def test_the_client_name_is_read_from_the_settings(self):
-		self._settings(iam_client_name="grievance-client")
-		registry = self._registry(a_record("DA-1", woreda=self.w1_code))
-		# The role under oan-client no longer counts: the officer keeps their (empty) desk scope.
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
-		res = self._charts()
-		self.assertEqual(self._levels(res), [])
-		self.assertEqual(res["meta"]["unavailable"], {})
-		self.assertEqual(registry.calls, [])
-		self._sign_in(self.officers[0], "Supervisor", client="grievance-client", da_id="DA-1")
-		self.assertEqual(self._levels(self._charts()), [("woreda", self.w1_code, 3)])
-
-	def test_the_role_names_are_read_from_the_settings(self):
-		self._settings(woreda_scope_role="Woreda Lead", kebele_scope_role="Kebele Lead")
-		self._registry(a_record("DA-1", woreda=self.w1_code, kebele=self.k1_code))
-		self._sign_in(self.officers[0], "Kebele Lead", da_id="DA-1")
-		self.assertEqual(self._levels(self._charts()), [("kebele", self.k1_code, 3)])
-		self._sign_in(self.officers[0], "Woreda Lead", da_id="DA-1")
-		self.assertEqual(self._levels(self._charts()), [("woreda", self.w1_code, 3)])
-
-	def test_blank_settings_read_as_the_defaults(self):
-		self._settings(iam_client_name="", woreda_scope_role="", kebele_scope_role="", da_register_id="")
-		conf = da_registry.settings()
-		self.assertEqual(
-			(conf.client, conf.woreda_role, conf.kebele_role, conf.register_id),
-			("oan-client", "Supervisor", "OAN Administrator", da_registry.DEFAULT_REGISTER_ID),
-		)
-
-	def test_a_caller_without_a_scope_role_keeps_their_desks(self):
+	def test_a_caller_without_a_da_id_keeps_their_desks(self):
 		self._desk(self.officers[0], area=self.w2, department=self.d1)
 		registry = self._registry(a_record("DA-1", woreda=self.w1_code))
-		self._sign_in(self.officers[0], "Development Agent", da_id="DA-1")
-		self.assertEqual(self._levels(self._charts()), [("woreda", self.w2_code, 1)])
+		self._sign_in(self.officers[0], roles=("Supervisor",))
+		res = self._charts()
+		self.assertEqual(self._levels(res), [("woreda", self.w2_code, 1)])
+		self.assertEqual(res["meta"]["unavailable"], {})
 		self.assertEqual(registry.calls, [])
 
-	def test_client_roles_of_a_local_token_do_not_count(self):
-		self._registry(a_record("DA-1", woreda=self.w1_code))
-		self._sign_in(self.officers[0], "Supervisor", kind="local", da_id="DA-1")
-		self.assertIsNone(da_registry.scope_level())
+	def test_claims_of_a_local_token_do_not_count(self):
+		self._sign_in(self.officers[0], kind="local", da_id="DA-1", da_record_id="rec-DA-1")
+		self.assertFalse(da_registry.has_identity(self.officers[0]))
+
+	def test_a_blank_register_id_reads_as_the_default(self):
+		self._settings(da_register_id="")
+		self.assertEqual(da_registry.settings().register_id, da_registry.DEFAULT_REGISTER_ID)
 
 	# Missing or unreachable registry: never wider
 	# --------------------------------------------
@@ -273,29 +304,28 @@ class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
 
 	def test_a_caller_with_no_record_reads_nothing(self):
 		self._registry()
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-404")
+		self._sign_in(self.officers[0], da_id="DA-404")
 		self._assert_denied(self._charts(), dashboard.NO_LOCATION)
-
-	def test_a_caller_with_no_da_id_reads_nothing_and_the_registry_is_not_asked(self):
-		registry = self._registry(a_record("DA-1", woreda=self.w1_code))
-		self._sign_in(self.officers[0], "Supervisor")
-		self._assert_denied(self._charts(), dashboard.NO_LOCATION)
-		self.assertEqual(registry.calls, [])
 
 	def test_a_partial_da_id_match_is_someone_else(self):
 		self._registry(a_record("DA-12", woreda=self.w1_code))
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		self._assert_denied(self._charts(), dashboard.NO_LOCATION)
 
 	def test_an_inactive_record_reads_nothing(self):
 		self._registry(a_record("DA-1", woreda=self.w1_code, record_status="INACTIVE"))
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		self._assert_denied(self._charts(), dashboard.NO_LOCATION)
 
-	def test_an_oan_administrator_without_a_kebele_reads_nothing(self):
-		"""The ADMIN position has no Work location: no Kebele, never their whole Woreda instead."""
-		self._registry(a_record("DA-1", woreda=self.w1_code))
-		self._sign_in(self.officers[0], "OAN Administrator", da_id="DA-1")
+	def test_a_record_without_a_work_location_reads_nothing(self):
+		"""ADMIN and COMMUNICATION_OFFICER: no Work location, whatever their IAM roles."""
+		self._registry(a_record("DA-1", region=self.region_code))
+		self._sign_in(self.officers[0], roles=("OAN Administrator", "Supervisor"), da_id="DA-1")
+		self._assert_denied(self._charts(), dashboard.NO_LOCATION)
+
+	def test_a_zone_the_area_tree_lacks_reads_nothing(self):
+		self._registry(a_record("DA-1", zone="ET9999"))
+		self._sign_in(self.officers[0], da_id="DA-1")
 		self._assert_denied(self._charts(), dashboard.NO_LOCATION)
 
 	def test_an_unreachable_registry_reads_nothing_and_is_asked_again(self):
@@ -303,7 +333,7 @@ class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
 			raise requests.ConnectionError("down")
 
 		registry = self._registry(a_record("DA-1", woreda=self.w1_code), fail=down)
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		self._assert_denied(self._charts(), dashboard.REGISTRY_UNAVAILABLE)
 		registry.fail = None
 		self.assertEqual(self._levels(self._charts()), [("woreda", self.w1_code, 3)])
@@ -317,57 +347,77 @@ class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
 		):
 			with self.subTest(fail=fail):
 				self._registry(a_record("DA-1", woreda=self.w1_code), fail=fail)
-				self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+				self._sign_in(self.officers[0], da_id="DA-1")
 				self._assert_denied(self._charts(), dashboard.REGISTRY_UNAVAILABLE)
 
 	def test_an_unconfigured_registry_reads_nothing(self):
 		self._settings(da_registry_url="")
 		registry = self._registry(a_record("DA-1", woreda=self.w1_code))
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		self._assert_denied(self._charts(), dashboard.REGISTRY_UNAVAILABLE)
 		self.assertEqual(registry.calls, [])
 
 	def test_a_caller_without_a_token_reads_nothing(self):
 		"""The real session builder: no bearer header and no access cookie."""
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		with patch.object(frappe.local, "request", MagicMock(headers={}, cookies={}), create=True):
 			self._assert_denied(self._charts(), dashboard.REGISTRY_UNAVAILABLE)
 
 	# Caching
 	# -------
 
-	def test_supervisors_of_two_woredas_never_share_a_cached_chart(self):
+	def test_callers_of_two_woredas_never_share_a_cached_chart(self):
 		self._registry(a_record("DA-1", woreda=self.w1_code), a_record("DA-2", woreda=self.w2_code))
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		self.assertEqual(self._levels(self._charts()), [("woreda", self.w1_code, 3)])
-		self._sign_in(self.officers[1], "Supervisor", da_id="DA-2")
+		self._sign_in(self.officers[1], da_id="DA-2")
 		self.assertEqual(self._levels(self._charts()), [("woreda", self.w2_code, 1)])
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		self.assertEqual(self._levels(self._charts()), [("woreda", self.w1_code, 3)])
 
-	def test_a_kebele_and_its_woreda_never_share_a_cached_chart(self):
-		self._registry(a_record("DA-1", woreda=self.w1_code, kebele=self.k1_code))
-		self._sign_in(self.officers[0], "OAN Administrator", da_id="DA-1")
-		kebele = self._charts(charts=LEVEL_CHART, level="kebele")
-		self._sign_in(self.officers[1], "Supervisor", da_id="DA-1")
-		woreda = self._charts(charts=LEVEL_CHART, level="kebele")
-		self.assertEqual(self._levels(kebele), self._levels(woreda))  # same counts, ...
-		keys = [
-			dashboard.registry_scope(level, da_registry.Location(woreda=self.w1_code, kebele=self.k1_code))
-			for level in (da_registry.KEBELE, da_registry.WOREDA)
+	def test_a_kebele_its_woreda_and_its_zone_never_share_a_cached_chart(self):
+		self._registry(a_record("DA-1", kebele=self.k1_code), a_record("DA-2", woreda=self.w1_code))
+		for user, da_id in ((self.officers[0], "DA-1"), (self.officers[1], "DA-2")):
+			self._sign_in(user, da_id=da_id)
+			self.assertEqual(
+				self._levels(self._charts(charts=LEVEL_CHART, level="kebele")),
+				[("kebele", self.k1_code, 3)],  # same counts, ...
+			)
+		scopes = [
+			dashboard.registry_scope(da_registry.Location(kebele=self.k1_code)),
+			dashboard.registry_scope(da_registry.Location(woreda=self.w1_code)),
+			dashboard.registry_scope(da_registry.Location(zone=self.zone_code)),
 		]
-		self.assertNotEqual(*keys)  # ... but two scopes, so two cache entries
+		self.assertEqual(len({repr(s) for s in scopes}), 3)  # ... but three scopes, three entries
 
 	def test_a_location_is_cached_per_user(self):
 		registry = self._registry(a_record("DA-1", woreda=self.w1_code))
-		self._sign_in(self.officers[0], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[0], da_id="DA-1")
 		self._charts()
 		frappe.set_user(self.officers[0])
 		self._charts()
 		self.assertEqual(len(registry.calls), 1)
-		self._sign_in(self.officers[1], "Supervisor", da_id="DA-1")
+		self._sign_in(self.officers[1], da_id="DA-1")
 		self._charts()
 		self.assertEqual(len(registry.calls), 2)
+
+	# The scope of a location
+	# -----------------------
+
+	def test_registry_scope_takes_the_lowest_level(self):
+		(clause,) = dashboard.registry_scope(da_registry.Location(region="R", woreda="W", kebele="K"))
+		self.assertEqual((clause.kebeles, clause.level), (("K",), dashboard.LEVEL_KEBELE))
+		(clause,) = dashboard.registry_scope(da_registry.Location(region="R", woreda="W"))
+		self.assertEqual(
+			(clause.woredas, clause.kebeles, clause.level), (("W",), None, dashboard.LEVEL_WOREDA)
+		)
+		(clause,) = dashboard.registry_scope(da_registry.Location(zone=self.zone_code))
+		self.assertEqual(
+			(clause.woredas, clause.level),
+			(tuple(sorted((self.w1_code, self.w2_code))), dashboard.LEVEL_WOREDA),
+		)
+		self.assertEqual(dashboard.registry_scope(da_registry.Location(region="R")), ())
+		self.assertEqual(dashboard.registry_scope(None), ())
 
 
 class TestRegistryClient(RegistryCase, FrappeTestCase):
@@ -382,16 +432,27 @@ class TestRegistryClient(RegistryCase, FrappeTestCase):
 		self.assertEqual(loc, da_registry.Location(kebele="ET010101101001"))
 		loc = da_registry._location_of({"geo_lowest_level_value_id": "woreda-ET010101"})
 		self.assertEqual(loc, da_registry.Location(woreda="ET010101"))
+		loc = da_registry._location_of({"geo_lowest_level_value_id": "zone-ET0101"})
+		self.assertEqual(loc, da_registry.Location(zone="ET0101"))
 
 	def test_a_woreda_is_never_derived_from_a_kebele_code(self):
 		loc = da_registry._location_of({"kebele_code": "ET010101101001"})
 		self.assertEqual(loc.woreda, "")
 
-	def test_the_codes_win_over_the_geo_id(self):
+	def test_the_geo_id_wins_over_the_codes(self):
 		loc = da_registry._location_of(
 			{"woreda_code": "ET01", "kebele_code": "K1", "geo_lowest_level_value_id": "kebele-K2"}
 		)
-		self.assertEqual((loc.woreda, loc.kebele), ("ET01", "K1"))
+		self.assertEqual((loc.woreda, loc.kebele), ("ET01", "K2"))
+		loc = da_registry._location_of(
+			{"woreda_code": "W1", "kebele_code": "K1", "geo_lowest_level_value_id": "woreda-W1"}
+		)
+		self.assertEqual(loc.lowest(), (da_registry.WOREDA, "W1"))
+
+	def test_without_a_geo_id_the_deepest_code_is_the_lowest_level(self):
+		loc = da_registry._location_of({"zone_code": "Z", "woreda_code": "W", "kebele_code": ""})
+		self.assertEqual(loc.lowest(), (da_registry.WOREDA, "W"))
+		self.assertIsNone(da_registry._location_of({"region_code": "R"}).lowest())
 
 	def test_the_session_forwards_the_bearer_token_with_a_csrf_pair(self):
 		request = MagicMock(headers={"Authorization": "Bearer tok-1"}, cookies={})
@@ -422,27 +483,20 @@ class TestRegistryClient(RegistryCase, FrappeTestCase):
 		with self.assertRaises(da_registry.RegistryUnavailable):
 			da_registry._post(session, "https://r/x", {})
 
-	def test_registry_scope_needs_the_level_it_scopes_at(self):
-		loc = da_registry.Location(region="R", woreda="W")
-		self.assertEqual(dashboard.registry_scope(da_registry.KEBELE, loc), ())
-		(clause,) = dashboard.registry_scope(da_registry.WOREDA, loc)
-		self.assertEqual(
-			(clause.woredas, clause.kebeles, clause.level), (("W",), None, dashboard.LEVEL_WOREDA)
-		)
-		self.assertEqual(dashboard.registry_scope(da_registry.WOREDA, None), ())
-
 	def test_the_site_settings_job_writes_the_da_registry_fields(self):
-		self._settings(da_registry_url="", iam_client_name="oan-client")
-		values = {"da_registry_url": REGISTRY_URL, "iam_client_name": "other-client"}
+		self._settings(da_registry_url="", da_register_id=da_registry.DEFAULT_REGISTER_ID)
+		values = {"da_registry_url": REGISTRY_URL, "da_register_id": "other-register"}
 		with patch.dict(os.environ, {site_settings.DA_REGISTRY_ENV: json.dumps(values)}):
 			site_settings.sync_da_registry()
 		doc = frappe.get_doc("Grievance Settings")
-		self.assertEqual((doc.da_registry_url, doc.iam_client_name), (REGISTRY_URL, "other-client"))
+		self.assertEqual((doc.da_registry_url, doc.da_register_id), (REGISTRY_URL, "other-register"))
 
 	def test_the_site_settings_job_refuses_an_unknown_field(self):
-		with patch.dict(os.environ, {site_settings.DA_REGISTRY_ENV: json.dumps({"nope": 1})}):
-			with self.assertRaises(frappe.ValidationError):
-				site_settings.sync_da_registry()
+		for field in ("nope", "iam_client_name"):
+			with self.subTest(field=field):
+				with patch.dict(os.environ, {site_settings.DA_REGISTRY_ENV: json.dumps({field: 1})}):
+					with self.assertRaises(frappe.ValidationError):
+						site_settings.sync_da_registry()
 
 
 class TestLocationHistory(FrappeTestCase):

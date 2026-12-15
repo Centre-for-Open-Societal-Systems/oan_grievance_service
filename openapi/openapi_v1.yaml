@@ -3115,9 +3115,9 @@ paths:
 
         An admin may ask for any chart. An officer gets the public (counts only) charts, narrowed
 
-        to their DA registry Woreda or Kebele when their IAM client role calls for it, else to the
+        to their DA registry location when they have a DA-ID, else to the cases inside their
 
-        cases inside their RBAC desks; an admin-only chart id is as unknown to them as a mistyped
+        RBAC desks; an admin-only chart id is as unknown to them as a mistyped
 
         one. An officer on no usable desk, or whose registry location cannot be had, reads zeros.
 

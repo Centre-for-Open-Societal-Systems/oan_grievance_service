@@ -171,38 +171,44 @@ showing less:
 
 ### DA registry scope (STG-540)
 
-A non-admin caller signed in through IAM may be scoped by where they work in the DA registry
-rather than by their desks (`services.da_registry`, `dashboard.request_scope`):
+A non-admin caller who is in the DA register is scoped by where they work there rather than by
+their desks (`services.da_registry`, `dashboard.request_scope`). The registry decides the level:
+no IAM role name is read.
 
-1. Their roles under the IAM client named in Grievance Settings (`IAM Client Name`, default
-   `oan-client`) are read from the `client_roles` IAM gave for their token. A local token or an
-   API key carries none.
-2. Holding the `Kebele Scope Role` (default `OAN Administrator`) scopes them to their Kebele;
-   holding the `Woreda Scope Role` (default `Supervisor`) to their Woreda. Both: the Kebele, the
-   narrower. Neither: their desks, as above.
-3. Their own DA record is read from the DA Registry Staff API (`Staff API URL`, `DA Register ID`)
+1. **Who:** a caller with a DA identity, the `da_record_id` or `da_id` claim of their IAM token,
+   or `User.da_registry_id`. Anyone else keeps their desks, as above.
+2. Their own DA record is read from the DA Registry Staff API (`Staff API URL`, `DA Register ID`)
    with their own token: by the `da_record_id` claim (`get_subject_record`), else by their DA-ID
-   (`da_id` claim or `User.da_registry_id`, `search_in_a_register`, exact match only). Only an
-   active record counts. Its `woreda_code` / `kebele_code` (or `geo_lowest_level_value_id`) are
-   the area codes the rollups are keyed by. The location is cached per user for five minutes; a
-   failed lookup is not cached.
-4. The scope is that one Woreda or Kebele, whatever the department or category, on every chart.
+   (`search_in_a_register`, exact match only). Only an active record counts. The location is
+   cached per user for five minutes; a failed lookup is not cached.
+3. **Where:** the lowest level of the record's Work location. The registry stores it only as deep
+   as the person's position (rule `oan-location-depth`), and `geo_lowest_level_value_id` says how
+   deep it goes (the `<level>_code` fields are the fallback):
+
+   | Position                         | Stored down to | Charts read               |
+   | -------------------------------- | -------------- | ------------------------- |
+   | `DEVELOPMENT_AGENT`, `SENIOR_DA` | Kebele         | that Kebele               |
+   | `SUPERVISOR`                     | Woreda         | that Woreda               |
+   | `EXECUTIVE_OFFICER`              | Zone           | every Woreda of that Zone |
+   | `ADMIN`, `COMMUNICATION_OFFICER` | none           | nothing (`no_location`)   |
+
+   A Zone has no rollup column: it is found in the area tree by its code and read as the Woredas
+   inside it. The scope applies whatever the department or category, on every chart.
    `grvByAdminLevel` returns that level and the ones below it.
 
 When the location cannot be had the caller reads nothing, never more: every chart is empty or
 zero and `meta.unavailable` names the reason for each chart.
 
-| `meta.unavailable`     | Cause                                                                    |
-| ---------------------- | ------------------------------------------------------------------------ |
-| `no_location`          | no DA-ID or record id, no such active record, or no Woreda / Kebele code |
-| `registry_unavailable` | Staff API URL blank, no token to forward, registry unreachable or error  |
+| `meta.unavailable`     | Cause                                                                   |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `no_location`          | no such active record, no Work location, or a Zone the tree lacks       |
+| `registry_unavailable` | Staff API URL blank, no token to forward, registry unreachable or error |
 
 Each denial is logged as `dashboard.registry_scope_denied` (user masked, no location), and each
-failed registry call as `da_registry.error`. The ADMIN position has no Work location in the
-registry, so a user holding only `OAN Administrator` and not Grievance Admin reads nothing.
+failed registry call as `da_registry.error`. A user who should see every area needs the
+Grievance Admin role; that is not a registry scope.
 
-The Helm chart writes `da_registry_url` (`daRegistry` in values) on every upgrade; the client and
-role names keep their defaults unless set in Desk.
+The Helm chart writes `da_registry_url` (`daRegistry` in values) on every upgrade.
 
 ### Cases by administrative level (STG-471, STG-540)
 

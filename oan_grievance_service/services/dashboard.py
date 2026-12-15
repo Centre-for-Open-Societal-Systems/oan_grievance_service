@@ -148,52 +148,72 @@ def request_scope():
 	"""The scope of the request's caller, and why it reads nothing when it was made to.
 
 	Returns `(scope, reason)`. `scope` is as for `caller_scope`. `reason` is None, or
-	NO_LOCATION / REGISTRY_UNAVAILABLE when the caller's IAM client roles call for a DA registry
-	scope that could not be had: their scope is then empty and every chart reads nothing.
+	NO_LOCATION / REGISTRY_UNAVAILABLE when the caller is in the DA register but their location
+	could not be had: their scope is then empty and every chart reads nothing.
 
 	- Grievance Admin and the other unrestricted roles: no scope, the registry is not asked.
-	- The Kebele role under the configured IAM client: the Kebele of their DA record.
-	- The Woreda role: the Woreda of their DA record.
-	- Neither role: their RBAC desks, as `caller_scope` reads them.
+	- A caller with a DA identity (da_registry.has_identity): the lowest level of the Work location
+	  of their own active record, which the registry stores as deep as their position allows.
+	- Anyone else: their RBAC desks, as `caller_scope` reads them.
 	"""
 	user = frappe.session.user
 	if set(frappe.get_roles(user)) & perms.UNRESTRICTED_ROLES:
 		return None, None
-	level = da_registry.scope_level()
-	if level is None:
+	if not da_registry.has_identity(user):
 		return caller_scope(user), None
 	try:
 		location = da_registry.caller_location(user)
 	except da_registry.RegistryUnavailable as e:
-		_denied(level, REGISTRY_UNAVAILABLE, str(e))
+		_denied(REGISTRY_UNAVAILABLE, str(e))
 		return (), REGISTRY_UNAVAILABLE
-	scope = registry_scope(level, location)
+	scope = registry_scope(location)
 	if not scope:
-		_denied(level, NO_LOCATION, "no_record" if location is None else f"no_{level}")
+		_denied(NO_LOCATION, _no_scope_detail(location))
 		return (), NO_LOCATION
 	return scope, None
 
 
-def registry_scope(level, location):
-	"""The one-clause scope of a DA registry `location` at `level` (da_registry.WOREDA or KEBELE),
-	or () when the location does not reach that level. Nothing else narrows or widens it: the
-	caller reads every case of their place, whatever the desk or department."""
-	if location is None:
+def registry_scope(location):
+	"""The one-clause scope of a DA registry `location`, at the lowest level it reaches, or ()
+	when it reaches none the dashboard can read.
+
+	A Kebele or a Woreda is a rollup key as is. A Zone (an executive officer) has no rollup column:
+	it reads as the Woredas inside it in the area tree, at Woreda level; a Zone the tree does not
+	know, or holding no Woreda, reads nothing. Nothing else narrows or widens the scope: the caller
+	reads every case of their place, whatever the desk or department.
+	"""
+	lowest = location.lowest() if location else None
+	if not lowest:
 		return ()
+	level, code = lowest
 	if level == da_registry.KEBELE:
-		return (Clause(kebeles=(location.kebele,), level=LEVEL_KEBELE),) if location.kebele else ()
+		return (Clause(kebeles=(code,), level=LEVEL_KEBELE),)
 	if level == da_registry.WOREDA:
-		return (Clause(woredas=(location.woreda,), level=LEVEL_WOREDA),) if location.woreda else ()
-	return ()
+		return (Clause(woredas=(code,), level=LEVEL_WOREDA),)
+	zone = frappe.db.get_value(
+		"Grievance Administrative Area",
+		{"level_name": C.AREA_LEVEL_ZONE, "code": code},
+		["name", "lft", "rgt"],
+		as_dict=True,
+	)
+	woredas = rollup_keys_within(C.AREA_LEVEL_WOREDA, zone) if zone else ()
+	return (Clause(woredas=woredas, level=LEVEL_WOREDA),) if woredas else ()
 
 
-def _denied(level, reason, detail):
+def _no_scope_detail(location):
+	if location is None:
+		return "no_record"
+	lowest = location.lowest()
+	# A Zone the area tree does not know, or that holds no Woreda.
+	return f"unknown_{lowest[0]}" if lowest else "no_location"
+
+
+def _denied(reason, detail):
 	# The user is masked by `emit`; the location is not logged.
 	oplog.emit(
 		"dashboard.registry_scope_denied",
 		logging.WARNING,
 		user=frappe.session.user,
-		scope_level=level,
 		reason=reason,
 		detail=detail,
 	)

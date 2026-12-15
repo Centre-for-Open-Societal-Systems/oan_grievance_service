@@ -4,8 +4,8 @@
 """Add the Woreda and Kebele to the dashboard rollups and rebuild them before the migrate ends
 (STG-540).
 
-A caller scoped to a Woreda or a Kebele (a DA registry Supervisor or OAN Administrator, or an RBAC
-desk there) reads every chart over their place, which the rollups could not say until each row
+A caller scoped to a Woreda or a Kebele (by their DA registry record, or by an RBAC desk there)
+reads every chart over their place, which the rollups could not say until each row
 carried both. Every existing row has neither, so such a caller reads zeros until it is rebuilt. The
 rebuild therefore runs here, in the migrate, as add_assignee_to_dashboard_rollups does.
 

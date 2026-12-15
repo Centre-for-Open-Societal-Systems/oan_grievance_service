@@ -51,7 +51,7 @@ def _area_name(area):
 
 
 class AdminLevelFixture(FrappeTestCase):
-	"""Country > Region R > Woreda W1 (Kebele K1) and Woreda W2 (Kebele K2).
+	"""Country > Region R > Zone Z > Woreda W1 (Kebele K1) and Woreda W2 (Kebele K2).
 
 	Department D1 has two cases in W1 and one in W2; D2 has one in W1.
 	"""
@@ -70,11 +70,13 @@ class AdminLevelFixture(FrappeTestCase):
 
 		cls.country = area("Level Country", None, C.AREA_LEVEL_COUNTRY)
 		cls.region = area("Level Region", cls.country, C.AREA_LEVEL_REGION, ticket_code=a_free_ticket_code())
-		cls.w1 = area("Level Woreda One", cls.region, C.AREA_LEVEL_WOREDA)
-		cls.w2 = area("Level Woreda Two", cls.region, C.AREA_LEVEL_WOREDA)
+		# A Zone sits between them as in the real tree; no chart counts by it.
+		cls.zone = area("Level Zone", cls.region, C.AREA_LEVEL_ZONE)
+		cls.w1 = area("Level Woreda One", cls.zone, C.AREA_LEVEL_WOREDA)
+		cls.w2 = area("Level Woreda Two", cls.zone, C.AREA_LEVEL_WOREDA)
 		cls.k1 = area("Level Kebele One", cls.w1, "Kebele")
 		cls.k2 = area("Level Kebele Two", cls.w2, "Kebele")
-		cls.region_code = cls._code(cls.region)
+		cls.region_code, cls.zone_code = cls._code(cls.region), cls._code(cls.zone)
 		cls.w1_code, cls.w2_code = cls._code(cls.w1), cls._code(cls.w2)
 		cls.k1_code, cls.k2_code = cls._code(cls.k1), cls._code(cls.k2)
 

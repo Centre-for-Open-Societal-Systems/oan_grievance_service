@@ -16,12 +16,12 @@ only.
 some; without it, Kebele rows come only to a caller who may read no wider level). An officer reads
 their own level and the ones below it, over the cases their scope covers.
 
-Scope of a non-admin caller (STG-540), see dashboard.request_scope: a caller holding the Woreda
-role (`Supervisor`) under the IAM client of Grievance Settings (`oan-client`) reads only their
-Woreda, one holding the Kebele role (`OAN Administrator`) only their Kebele, both taken from their
-own record in the DA registry. When that record or its location cannot be had, every chart reads
-nothing and `meta.unavailable` names the reason (`no_location`, `registry_unavailable`) for each
-chart. Any other officer reads the cases of their RBAC desks. A Grievance Admin is never scoped.
+Scope of a non-admin caller (STG-540), see dashboard.request_scope: a caller with a DA-ID reads
+only the lowest level of the Work location of their own record in the DA registry, which the
+registry stores as deep as their position allows: their Kebele, else their Woreda, else the
+Woredas of their Zone. When that record or its location cannot be had, every chart reads nothing
+and `meta.unavailable` names the reason (`no_location`, `registry_unavailable`) for each chart.
+Any other officer reads the cases of their RBAC desks. A Grievance Admin is never scoped.
 
 The OAN dashboards call the public form as a Frappe user holding Grievance Dashboard
 Reader, with that user's API key and secret (`Authorization: token <key>:<secret>`).
@@ -231,8 +231,8 @@ def get_charts(charts: str | None = None, **kwargs):
 	"""Several charts in one round trip, each built and cached on its own.
 
 	An admin may ask for any chart. An officer gets the public (counts only) charts, narrowed
-	to their DA registry Woreda or Kebele when their IAM client role calls for it, else to the
-	cases inside their RBAC desks; an admin-only chart id is as unknown to them as a mistyped
+	to their DA registry location when they have a DA-ID, else to the cases inside their
+	RBAC desks; an admin-only chart id is as unknown to them as a mistyped
 	one. An officer on no usable desk, or whose registry location cannot be had, reads zeros.
 
 	A chart that fails comes back as `data[<id>] = null` with its error in

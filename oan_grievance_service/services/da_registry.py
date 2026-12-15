@@ -3,22 +3,24 @@
 
 """Where a DA Services user works, from the DA registry (Staff API), to scope their dashboard.
 
-Two facts decide a non-admin caller's dashboard scope (STG-540):
+The registry decides a non-admin caller's dashboard scope (STG-540):
 
-- Their role under the IAM client named in Grievance Settings (`oan-client` by default), read
-  from the `client_roles` IAM gave for the token they signed in with. The Woreda role
-  (`Supervisor`) reads their Woreda, the Kebele role (`OAN Administrator`) their Kebele. A
-  caller holding both reads the narrower, the Kebele.
-- Their Work location in the DA register: the Region, Woreda and Kebele codes of their own
-  record, found by the `da_record_id` claim (the record's internal id, which the registry puts
-  on the Keycloak account) or else by their DA-ID (the `da_id` claim, or `User.da_registry_id`).
+- Who: a caller with a DA identity, the `da_record_id` claim (the record's internal id, which the
+  registry puts on the Keycloak account), the `da_id` claim, or `User.da_registry_id` (their
+  DA-ID). Anyone else keeps their RBAC desks.
+- Where: the lowest level the Work location of their own active record reaches. The registry
+  stores it only as deep as the person's position (`oan-location-depth`): a Kebele for a
+  development agent or senior DA, a Woreda for a supervisor, a Zone for an executive officer,
+  none for an administrator or communication officer. So the position decides the level, and no
+  IAM role name is read here.
 
 The caller's own IAM token is forwarded, as for the farmer registry: the registry sees the
 person, not this service. A location is cached per user for LOCATION_TTL seconds; a failed
 lookup is never cached, so the next request asks again.
 
-The area codes are the Master Data P-codes the grievance area tree is keyed by too (Woreda
-`ET010101`, Kebele `ET010101101001`), so a code from the registry is a dashboard rollup key as is.
+The area codes are the Master Data P-codes the grievance area tree is keyed by too (Zone `ET0101`,
+Woreda `ET010101`, Kebele `ET010101101001`), so a Woreda or Kebele code from the registry is a
+dashboard rollup key as is, and a Zone code finds the Zone in the area tree.
 """
 
 import logging
@@ -45,14 +47,11 @@ DA_ID_FIELD = "da_registry_id"
 DA_ID_PREFIX = "DA-"
 ACTIVE = "ACTIVE"
 
-# The defaults of the Grievance Settings fields: a Single's new field holds nothing until the
+# The default of the Grievance Settings field: a Single's new field holds nothing until the
 # settings are saved, so a blank reads as the default.
 DEFAULT_REGISTER_ID = "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90"
-DEFAULT_CLIENT = "oan-client"
-DEFAULT_WOREDA_ROLE = "Supervisor"
-DEFAULT_KEBELE_ROLE = "OAN Administrator"
 
-WOREDA, KEBELE = "woreda", "kebele"
+ZONE, WOREDA, KEBELE = "zone", "woreda", "kebele"
 
 
 class RegistryUnavailable(Exception):
@@ -66,6 +65,14 @@ class Location:
 	region: str = ""
 	woreda: str = ""
 	kebele: str = ""
+	zone: str = ""
+
+	def lowest(self) -> tuple[str, str] | None:
+		"""(level, code) of the deepest level the record reaches, or None for no location."""
+		for level in (KEBELE, WOREDA, ZONE):
+			if getattr(self, level):
+				return level, getattr(self, level)
+		return None
 
 
 def settings() -> frappe._dict:
@@ -74,9 +81,6 @@ def settings() -> frappe._dict:
 	return frappe._dict(
 		url=(doc.get("da_registry_url") or "").strip().rstrip("/"),
 		register_id=(doc.get("da_register_id") or "").strip() or DEFAULT_REGISTER_ID,
-		client=(doc.get("iam_client_name") or "").strip() or DEFAULT_CLIENT,
-		woreda_role=(doc.get("woreda_scope_role") or "").strip() or DEFAULT_WOREDA_ROLE,
-		kebele_role=(doc.get("kebele_scope_role") or "").strip() or DEFAULT_KEBELE_ROLE,
 	)
 
 
@@ -88,28 +92,18 @@ def _claims() -> dict:
 	return claims if isinstance(claims, dict) else {}
 
 
-def client_roles(client: str | None = None) -> set[str]:
-	"""The caller's roles under `client` (default: the configured one), as IAM gave them."""
-	client = client or settings().client
-	roles = (_claims().get("client_roles") or {}).get(client) or []
-	if isinstance(roles, str):
-		roles = [roles]
-	return {str(role) for role in roles if role}
+def _identity(user: str) -> tuple[str, str]:
+	"""(record id, DA-ID) naming the caller's own DA record; either may be empty."""
+	claims = _claims()
+	record_id = _text(claims.get(RECORD_ID_CLAIM))
+	da_id = _text(claims.get(DA_ID_CLAIM)) or _text(frappe.db.get_value("User", user, DA_ID_FIELD))
+	return record_id, da_id
 
 
-def scope_level() -> str | None:
-	"""KEBELE or WOREDA when the caller's client roles call for a registry scope, else None.
-
-	The Kebele wins when the caller holds both roles: of two scopes the narrower one, never the
-	wider.
-	"""
-	conf = settings()
-	roles = client_roles(conf.client)
-	if conf.kebele_role in roles:
-		return KEBELE
-	if conf.woreda_role in roles:
-		return WOREDA
-	return None
+def has_identity(user: str | None = None) -> bool:
+	"""Whether the caller is in the DA register: a record id or DA-ID names their record. Such a
+	caller is scoped by the registry, whatever their desks."""
+	return any(_identity(user or frappe.session.user))
 
 
 def caller_location(user: str | None = None) -> Location | None:
@@ -135,9 +129,7 @@ def _lookup(user: str) -> Location | None:
 	if not conf.url:
 		raise RegistryUnavailable("not_configured")
 
-	claims = _claims()
-	record_id = _text(claims.get(RECORD_ID_CLAIM))
-	da_id = _text(claims.get(DA_ID_CLAIM)) or _text(frappe.db.get_value("User", user, DA_ID_FIELD))
+	record_id, da_id = _identity(user)
 	if not (record_id or da_id):
 		return None
 
@@ -156,7 +148,7 @@ def _lookup(user: str) -> Location | None:
 		return None
 
 	location = _location_of(record)
-	if not (location.woreda or location.kebele) and record.get("internal_record_id") and not record_id:
+	if not location.lowest() and record.get("internal_record_id") and not record_id:
 		# A search item may leave the codes out; the record itself carries all four.
 		full = _post(
 			session,
@@ -187,18 +179,21 @@ def _find_by_da_id(session: requests.Session, conf, da_id: str) -> dict | None:
 
 
 def _location_of(record: dict) -> Location:
-	"""The record's area codes. `geo_lowest_level_value_id` fills the lowest level when its code
-	is missing; a Woreda is never derived from a Kebele code."""
-	region = _text(record.get("region_code"))
-	woreda = _text(record.get("woreda_code"))
-	kebele = _text(record.get("kebele_code"))
-	lowest = _text(record.get("geo_lowest_level_value_id"))
-	level, _sep, code = lowest.partition("-")
-	if code and level == KEBELE and not kebele:
-		kebele = code
-	elif code and level == WOREDA and not woreda:
-		woreda = code
-	return Location(region, woreda, kebele)
+	"""The record's area codes, down to its lowest level.
+
+	`geo_lowest_level_value_id` (`<level>-<code>`, the Master Data id the registry saves) says how
+	deep the record goes, so it decides the lowest level: a code of a deeper level is dropped. A
+	record without it falls back to the `<level>_code` fields. A Woreda is never derived from a
+	Kebele code, nor a Zone from a Woreda code.
+	"""
+	codes = {level: _text(record.get(f"{level}_code")) for level in ("region", ZONE, WOREDA, KEBELE)}
+	level, _sep, code = _text(record.get("geo_lowest_level_value_id")).partition("-")
+	order = ("region", ZONE, WOREDA, KEBELE)
+	if code and level in order:
+		codes[level] = code
+		for deeper in order[order.index(level) + 1 :]:
+			codes[deeper] = ""
+	return Location(region=codes["region"], woreda=codes[WOREDA], kebele=codes[KEBELE], zone=codes[ZONE])
 
 
 def _text(value) -> str:
