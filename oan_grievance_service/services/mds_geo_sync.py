@@ -22,7 +22,7 @@ from oan_grievance_service.services import ticket_number
 DOCTYPE = "Grievance Administrative Area"
 JOB_METHOD = "oan_grievance_service.services.mds_geo_sync.sync_from_mds"
 JOB_QUEUE = "long"
-JOB_TIMEOUT = 900
+JOB_TIMEOUT = 3600
 REQUEST_TIMEOUT = (10, 30)
 PAGE_SIZE = 1000
 
