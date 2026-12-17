@@ -232,7 +232,17 @@ class TestDelegatedLoginProfile(FrappeTestCase):
 		self.assertIsNone(self._profile(user))
 
 	def test_profile_with_region_area_submits_grievance_with_woreda_area(self):
-		from oan_grievance_service.tests.fixtures import a_grievance
+		from oan_grievance_service.tests.fixtures import (
+			a_free_ticket_code,
+			a_grievance,
+			an_administrative_area,
+		)
+
+		sidama = frappe.db.get_value("Grievance Administrative Area", {"area_name": "Sidama"}, "name")
+		if not sidama:
+			sidama = an_administrative_area("Sidama", level_name="Region", ticket_code=a_free_ticket_code())
+		if not frappe.db.exists("Grievance Administrative Area", {"area_name": "Hawassa"}):
+			an_administrative_area("Hawassa", parent=sidama, level_name="Woreda")
 
 		user = self._user("Grievance Submitter")
 		principal = _principal(
