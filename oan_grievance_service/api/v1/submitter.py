@@ -190,7 +190,9 @@ def _create_or_update_submitter_profile(
 
 	from oan_grievance_service.services.resolvers import resolve_administrative_area
 
-	admin_area = resolve_administrative_area(administrative_area) if administrative_area else None
+	admin_area = (
+		resolve_administrative_area(administrative_area, from_mds=True) if administrative_area else None
+	)
 
 	admin_unit = administrative_unit
 	if admin_unit:
@@ -313,7 +315,8 @@ def options(
 	    preferred_languages: Supported notification languages
 	    phone_extensions: Country phone extensions / dialing prefixes (ISD codes)
 	    service_categories: Active service categories (e.g. Inputs, Schemes, Payments, etc.)
-	    grievance_types: Active grievance types (optionally filtered by service_category)
+	    grievance_types: Active grievance types (optionally filtered by service_category),
+	        each with is_sensitive (true when the case is handled confidentially and reached by link and PIN)
 	"""
 	# The message is translated, so a cached answer holds for one language only.
 	frappe.local.response_headers.set("Vary", "Accept-Language")

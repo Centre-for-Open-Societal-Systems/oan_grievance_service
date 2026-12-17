@@ -173,6 +173,19 @@ Numbers must be at least 1, and each status must be one of the Grievance Workflo
 
 `GET /api/v1/grievances` rows and the case (`timeline`, `current_state`) carry `is_sensitive`, `handling_class` and `priority` for staff only. A submitter is sent none of them.
 
+## Filing form
+
+The `grievance_types` list of `GET /api/v1/submitters/options` (public) and `GET /api/v1/grievances/options` gives each type's `is_sensitive` as `true` or `false`, so the form can tell the submitter before they file that the case will be handled confidentially and reached by link and PIN. It is the type's setting, not a case's.
+
+```json
+{
+  "grievance_type_id": "C15-01",
+  "service_category": "Protection, health and safety",
+  "type_name": "GBV and sexual harassment",
+  "is_sensitive": true
+}
+```
+
 ## Open points
 
 - **In-season SLA days.** The matrix gives none, so the seeded seasonal rules carry their category's days. The owners should set them per rule (for example 3 days in season), in the one list of `/sla-rules`.

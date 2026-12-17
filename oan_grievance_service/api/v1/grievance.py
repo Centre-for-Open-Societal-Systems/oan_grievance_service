@@ -11,6 +11,7 @@ from typing import Literal
 import frappe
 from frappe import N_, _
 from frappe.utils import add_days, get_datetime, getdate, now_datetime, today
+from oan_auth_service.api.idempotency import idempotent
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
 	PageParams,
@@ -1100,6 +1101,7 @@ def _current_state(doc, extra=None, as_submitter=False):
 @validate_request(SubmitGrievanceRequest)
 @handle_api_errors
 @require_permission("Grievance", "create")
+@idempotent
 def submit(**kwargs):
 	"""File a grievance: one insert, straight into Submitted. Files sent as multipart
 	attach to the submission entry."""
@@ -1143,7 +1145,7 @@ def submit(**kwargs):
 
 	area = kwargs.get("administrative_area")
 	if area:
-		doc.administrative_area = resolve_administrative_area(area) or area
+		doc.administrative_area = resolve_administrative_area(area, from_mds=True) or area
 
 	doc.service_category = kwargs.get("service_category") or get_default_category()
 	grievance_type = kwargs.get("grievance_type")
@@ -1541,6 +1543,7 @@ def _ensure_owner(doc):
 @validate_request(GrievanceFeedbackRequest)
 @handle_api_errors
 @require_permission("Grievance", "write")
+@idempotent
 def feedback(
 	ticket_number: str,
 	rating: int,
@@ -2378,7 +2381,8 @@ def options(
 	    departments: Departments with a staffed desk
 	    statuses: Grievance lifecycle statuses with metadata
 	    service_categories: Active service categories with a staffed desk (only the department's when `department` is given)
-	    grievance_types: Active grievance types (optionally filtered by service_category)
+	    grievance_types: Active grievance types (optionally filtered by service_category),
+	        each with is_sensitive (true when the case is handled confidentially and reached by link and PIN)
 	    submission_channels: Active intake channels
 	    officers: Active officers under the specified department and/or service category (staff only, present only if either is passed)
 

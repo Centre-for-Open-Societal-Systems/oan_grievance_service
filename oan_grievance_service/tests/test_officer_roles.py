@@ -559,7 +559,10 @@ class TestReviewerLogin(RoleCase):
 		# A refused sign-in rolls the request back, so nothing is asserted on the data after it.
 		with configured_keys(), _keep_transaction():
 			status, body = _call("/api/v1/auth/login", {"usr": user, "pwd": "TheirOwn123!"})
-		self.assertEqual(status, 401, msg=body)
+		# oan_auth_service answers a disabled account that gives the right password with 403
+		# USER_NOT_ACTIVE (A2C-572), so the client can say "account not active".
+		self.assertEqual(status, 403, msg=body)
+		self.assertEqual(body.get("code"), "USER_NOT_ACTIVE", msg=body)
 		self.assertNotIn("access_token", json.dumps(body))
 		frappe.set_user("Administrator")
 

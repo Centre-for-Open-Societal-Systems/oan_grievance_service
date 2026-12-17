@@ -736,6 +736,10 @@ class TestTaxonomy(FrappeTestCase):
 		self.assertEqual(categories[CATEGORY]["code"], CODE)
 		self.assertEqual(list(types), ["STG406 Late delivery"])
 		self.assertEqual(types["STG406 Late delivery"]["grievance_type_id"], kind["grievance_type_id"])
+		self.assertIs(types["STG406 Late delivery"]["is_sensitive"], False)
+
+		frappe.db.set_value("Grievance Type", kind["grievance_type_id"], "is_sensitive", 1)
+		self.assertIs(offered()[1]["STG406 Late delivery"]["is_sensitive"], True)
 
 		deactivate_grievance_type(kind["grievance_type_id"])
 		self.assertEqual(offered()[1], {})

@@ -14,7 +14,7 @@ actions, and no file contents.
 import frappe
 from frappe import N_, _
 from oan_auth_service.api.router import prefixed
-from oan_auth_service.api.utils import handle_api_errors, success_response, validate_request
+from oan_auth_service.api.utils import api_doc, handle_api_errors, success_response, validate_request
 from pydantic import BaseModel, ConfigDict, Field
 
 from oan_grievance_service.api.v1 import _case_view as case_view
@@ -110,6 +110,7 @@ def _case_view(doc) -> dict:
 	tier="public-reference",
 )
 @validate_request(GuestGrievanceRequest)
+@api_doc(summary="View a sensitive anonymous grievance with its link and PIN", tags=["Guest Access"])
 @handle_api_errors
 def view_grievance(ticket_number: str, token: str, pin: str):
 	"""Check the ticket and token from the link and the PIN typed, and return that one case.

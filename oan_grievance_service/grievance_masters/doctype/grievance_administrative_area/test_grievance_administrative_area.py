@@ -144,6 +144,28 @@ class TestAdministrativeArea(FrappeTestCase):
 		from oan_grievance_service.api.v1.administrative_area import get_areas
 		from oan_grievance_service.services.administrative_area import external_area_id
 
+		for region_name, label, child_label in (
+			("region-ET14", "Addis Ababa", "Bole"),
+			("region-ET07", "Sidama", "Hawassa"),
+		):
+			if not frappe.db.exists("Grievance Administrative Area", region_name):
+				frappe.get_doc(
+					{
+						"doctype": "Grievance Administrative Area",
+						"name": region_name,
+						"area_name": label,
+						"code": region_name.split("-")[-1],
+						"level_name": "Region",
+						"ticket_code": a_free_ticket_code(),
+						"is_group": 1,
+						"is_active": 1,
+					}
+				).insert(ignore_permissions=True)
+			if not frappe.db.exists(
+				"Grievance Administrative Area", {"parent_administrative_area": region_name}
+			):
+				an_administrative_area(child_label, parent=region_name, level_name="Woreda")
+
 		# A parent is named by its internal id or its code, but the listing reports each area's
 		# parent by its external code (falling back to the id), as every area API now does.
 		et14, et07 = external_area_id("region-ET14"), external_area_id("region-ET07")

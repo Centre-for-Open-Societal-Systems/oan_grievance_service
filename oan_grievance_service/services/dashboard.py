@@ -10,17 +10,20 @@ Grievance. Three views share the builders:
 - admin: `GET /api/v1/charts`, Grievance Admin; every chart, and live
   case detail where a chart has it.
 - officer: `GET /api/v1/charts`, Grievance Officer; the public charts, narrowed to the
-  caller's RBAC desks (see `caller_scope`). `grvByAdminLevel` also narrows the levels shown
+  caller's Woreda or Kebele in the DA registry when their IAM client roles call for it, else to
+  their RBAC desks (see `request_scope`). `grvByAdminLevel` also narrows the levels shown
   to the caller's own level and those below it.
 - public: `GET /api/v1/charts/<chart_id>`, Grievance Dashboard Reader; only charts marked public,
   which are counts from the rollups and never name a case, a person or a text.
 
 Results are cached per chart and parameters in Redis. A rollup chart's key
-carries the rollup's as_of, so a refresh is a clean cut-over.
+carries the rollup's as_of, so a refresh is a clean cut-over, and the caller's scope, so two
+callers of different places never share an entry.
 """
 
 import hashlib
 import json
+import logging
 from calendar import monthrange
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
@@ -28,6 +31,7 @@ from datetime import date, timedelta
 import frappe
 from frappe.query_builder.functions import Min, Sum
 from frappe.utils import add_months, get_datetime, getdate, now_datetime
+from oan_auth_service.api import operational_log as oplog
 from oan_auth_service.api.utils import to_tz_aware_iso
 from pypika.terms import Criterion
 
@@ -39,18 +43,25 @@ from oan_grievance_service.grievance_masters.doctype.grievance_administrative_ar
 	scope_areas,
 )
 from oan_grievance_service.services import constants as C
+from oan_grievance_service.services import da_profile, sla
 from oan_grievance_service.services import dashboard_rollup as rollup
-from oan_grievance_service.services import sla
 
 ROLLUP_TTL = 15 * 60
 LIVE_TTL = 60
 # Why a chart has no rows besides "there are no cases": see Context.unavailable.
 NO_SNAPSHOT = "no_snapshot"
+# Why every chart of a caller scoped by the DA registry reads nothing: their location is not in
+# the register, or the register could not be asked. See request_scope.
+NO_LOCATION = "no_location"
+REGISTRY_UNAVAILABLE = "registry_unavailable"
 TITLE_LENGTH = 80
 # The administrative levels grvByAdminLevel counts at, widest first. Federal is the whole
-# country; Region and Woreda are the levels of the same name in the area tree.
-LEVEL_FEDERAL, LEVEL_REGION, LEVEL_WOREDA = "federal", "region", "woreda"
-LEVELS = (LEVEL_FEDERAL, LEVEL_REGION, LEVEL_WOREDA)
+# country; Region, Woreda and Kebele are the levels of the same name in the area tree.
+LEVEL_FEDERAL, LEVEL_REGION, LEVEL_WOREDA, LEVEL_KEBELE = "federal", "region", "woreda", "kebele"
+LEVELS = (LEVEL_FEDERAL, LEVEL_REGION, LEVEL_WOREDA, LEVEL_KEBELE)
+# What grvByAdminLevel returns when no `level` is asked for. Kebele rows (there are some twenty
+# thousand Kebeles) only on request, or for a caller who may read no wider level.
+DEFAULT_LEVELS = (LEVEL_FEDERAL, LEVEL_REGION, LEVEL_WOREDA)
 
 
 def status_order():
@@ -94,9 +105,6 @@ class Chart:
 	public: bool = True
 	# "live" charts read Grievance directly (admin view only) and cache briefly.
 	live_for_admin: bool = False
-	# Only Grievance Stat Area has a Woreda column, so only a chart that reads it can honour
-	# a desk scoped to Woreda level; see get_chart.
-	by_woreda: bool = False
 
 
 class Context:
@@ -118,12 +126,13 @@ class Context:
 
 @dataclass(frozen=True)
 class Clause:
-	"""One RBAC desk, or one officer's own cases, as rollup filters. `regions` / `woredas` /
-	`assigned_to` None means no limit on that.
+	"""One RBAC desk, one officer's own cases, or one DA registry location, as rollup filters.
+	`regions` / `woredas` / `kebeles` / `assigned_to` None means no limit on that.
 
-	`level` is the widest administrative level the desk's area reaches: federal for a desk
-	with no area (or the Country), region for a Region, woreda for a Zone or a Woreda.
-	`assigned_to` is the officers whose assigned cases the clause covers; see `caller_scope`.
+	`level` is the widest administrative level the clause's area reaches: federal for a desk
+	with no area (or the Country), region for a Region, woreda for a Zone or a Woreda, kebele
+	for a Kebele. `assigned_to` is the officers whose assigned cases the clause covers; see
+	`caller_scope`.
 	"""
 
 	regions: tuple | None = None
@@ -132,6 +141,85 @@ class Clause:
 	woredas: tuple | None = None
 	level: str = LEVEL_FEDERAL
 	assigned_to: tuple | None = None
+	kebeles: tuple | None = None
+
+
+def request_scope():
+	"""The scope of the request's caller, and why it reads nothing when it was made to.
+
+	Returns `(scope, reason)`. `scope` is as for `caller_scope`. `reason` is None, or
+	NO_LOCATION / REGISTRY_UNAVAILABLE when the caller is in the DA register but their location
+	could not be had: their scope is then empty and every chart reads nothing.
+
+	- Grievance Admin and the other unrestricted roles: no scope, the registry is not asked.
+	- A caller in the DA register (da_profile.has_identity): the place of their profile,
+	  `Profile.scope()`.
+	- Anyone else: their RBAC desks, as `caller_scope` reads them.
+	"""
+	user = frappe.session.user
+	if set(frappe.get_roles(user)) & perms.UNRESTRICTED_ROLES:
+		return None, None
+	if not da_profile.has_identity(user):
+		return caller_scope(user), None
+	try:
+		profile = da_profile.get_profile(user)
+	except da_profile.RegistryUnavailable as e:
+		_denied(REGISTRY_UNAVAILABLE, str(e))
+		return (), REGISTRY_UNAVAILABLE
+	scope = registry_scope(profile.scope() if profile else None)
+	if not scope:
+		_denied(NO_LOCATION, _no_scope_detail(profile))
+		return (), NO_LOCATION
+	return scope, None
+
+
+def registry_scope(place):
+	"""The one-clause scope of a profile's `place` (`Profile.scope()`: a (level, code) pair, or
+	None), or () when it is none the dashboard can read.
+
+	A Kebele or a Woreda is a rollup key as is. A Zone has no rollup column: it reads as the
+	Woredas inside it in the area tree, at Woreda level; a Zone the tree does not know, or holding
+	no Woreda, reads nothing. Nothing else narrows or widens the scope: the caller reads every case
+	of their place, whatever the desk or department.
+	"""
+	if not place:
+		return ()
+	level, code = place
+	if level == da_profile.KEBELE:
+		return (Clause(kebeles=(code,), level=LEVEL_KEBELE),)
+	if level == da_profile.WOREDA:
+		return (Clause(woredas=(code,), level=LEVEL_WOREDA),)
+	if level != da_profile.ZONE:
+		return ()
+	zone = frappe.db.get_value(
+		"Grievance Administrative Area",
+		{"level_name": C.AREA_LEVEL_ZONE, "code": code},
+		["name", "lft", "rgt"],
+		as_dict=True,
+	)
+	woredas = rollup_keys_within(C.AREA_LEVEL_WOREDA, zone) if zone else ()
+	return (Clause(woredas=woredas, level=LEVEL_WOREDA),) if woredas else ()
+
+
+def _no_scope_detail(profile):
+	if profile is None:
+		return "no_record"
+	if not profile.active:
+		return "inactive"
+	place = profile.scope()
+	# A Zone the area tree does not know, or that holds no Woreda.
+	return f"unknown_{place[0]}" if place else "no_location"
+
+
+def _denied(reason, detail):
+	# The user is masked by `emit`; the location is not logged.
+	oplog.emit(
+		"dashboard.registry_scope_denied",
+		logging.WARNING,
+		user=frappe.session.user,
+		reason=reason,
+		detail=detail,
+	)
 
 
 def caller_scope(user=None):
@@ -146,9 +234,8 @@ def caller_scope(user=None):
 	  Without this an officer below the top rung read nothing, though their case list showed
 	  cases.
 	- A desk's area counts as the Regions inside it. A desk on a Zone or a Woreda has no
-	  Region inside it and counts as the Woredas inside it instead, which only Grievance Stat Area
-	  knows (see `Chart.by_woreda`). A desk below Woreda level contributes nothing rather
-	  than its whole Woreda.
+	  Region inside it and counts as the Woredas inside it instead, and a desk on a Kebele as
+	  that Kebele. A desk on an area with none of these inside it contributes nothing.
 	- A desk narrowed by grievance type or service provider contributes nothing.
 	- A case waiting on the officer's ruling on a change request is not counted.
 
@@ -180,27 +267,29 @@ def caller_scope(user=None):
 		"""The scope as a Clause, or None when the rollups cannot honour it."""
 		if scope.get("grievance_type_scope") or scope.get("service_provider_scope"):
 			return None
-		regions = woredas = None
+		regions = woredas = kebeles = None
 		level = LEVEL_FEDERAL
 		if scope.get("administrative_area_scope"):
 			area = areas.get(scope.administrative_area_scope)
 			if not area:
 				return None
-			regions = regions_of(area)
-			if regions:
-				level = LEVEL_FEDERAL if area.level_name == C.AREA_LEVEL_COUNTRY else LEVEL_REGION
+			level, keys = _area_level(area, regions_of)
+			if not keys:
+				return None
+			if level == LEVEL_KEBELE:
+				kebeles = keys
+			elif level == LEVEL_WOREDA:
+				woredas = keys
 			else:
-				regions, woredas = None, rollup_keys_within(C.AREA_LEVEL_WOREDA, area)
-				level = LEVEL_WOREDA
-				if not woredas:
-					return None
+				regions = keys
 		return Clause(
-			regions,
-			scope.get("category_scope") or None,
-			scope.get("department_scope") or None,
-			woredas,
-			level,
-			assigned_to,
+			regions=regions,
+			service_category=scope.get("category_scope") or None,
+			assigned_dept=scope.get("department_scope") or None,
+			woredas=woredas,
+			level=level,
+			assigned_to=assigned_to,
+			kebeles=kebeles,
 		)
 
 	clauses = []
@@ -220,15 +309,28 @@ def caller_scope(user=None):
 	return tuple(dict.fromkeys(clauses))
 
 
+def _area_level(area, regions_of):
+	"""The level a desk on `area` reads at, and the rollup keys it reads there: the Regions inside
+	it, else the Woredas inside it, else the Kebeles inside it. The keys are empty when it holds
+	none of them."""
+	regions = regions_of(area)
+	if regions:
+		return (LEVEL_FEDERAL if area.level_name == C.AREA_LEVEL_COUNTRY else LEVEL_REGION), regions
+	woredas = rollup_keys_within(C.AREA_LEVEL_WOREDA, area)
+	if woredas:
+		return LEVEL_WOREDA, woredas
+	return LEVEL_KEBELE, rollup_keys_within(C.AREA_LEVEL_KEBELE, area)
+
+
 def _placement_level(placements, areas, regions_of):
 	"""The widest administrative level of the places an officer is put on, whatever their rung.
 
 	It is the level the cases assigned to them may be read at: their own and the ones below,
 	never the country row for an officer placed on a Region, which would present their cases as
 	the nation's. A placement with no area covers every region, as a desk with none does, so it
-	is the widest. An officer placed nowhere reads Woreda counts only, the narrowest.
+	is the widest. An officer placed nowhere reads Woreda counts and below.
 	"""
-	widest = LEVEL_WOREDA
+	widest = None
 	for placement in placements:
 		if not placement.administrative_area_scope:
 			level = LEVEL_FEDERAL
@@ -236,15 +338,12 @@ def _placement_level(placements, areas, regions_of):
 			area = areas.get(placement.administrative_area_scope)
 			if not area:
 				continue
-			if area.level_name == C.AREA_LEVEL_COUNTRY:
-				level = LEVEL_FEDERAL
-			elif regions_of(area):
-				level = LEVEL_REGION
-			else:
-				level = LEVEL_WOREDA
-		if LEVELS.index(level) < LEVELS.index(widest):
+			level = (
+				LEVEL_FEDERAL if area.level_name == C.AREA_LEVEL_COUNTRY else _area_level(area, regions_of)[0]
+			)
+		if widest is None or LEVELS.index(level) < LEVELS.index(widest):
 			widest = level
-	return widest
+	return widest or LEVEL_WOREDA
 
 
 def _apply_scope(query, table, scope):
@@ -260,6 +359,8 @@ def _apply_scope(query, table, scope):
 			parts.append(table.region.isin(clause.regions))
 		if clause.woredas is not None:
 			parts.append(table.woreda.isin(clause.woredas))
+		if clause.kebeles is not None:
+			parts.append(table.kebele.isin(clause.kebeles))
 		if clause.service_category:
 			parts.append(table.service_category == clause.service_category)
 		if clause.assigned_dept:
@@ -454,17 +555,24 @@ def _month_bounds(ctx, month=None):
 def _readable_snapshot_day(ctx, day):
 	"""`day`, or None when the caller's scope cannot read that day's snapshot.
 
-	Only today's snapshot rows are split by assignee: when a day ends, its rows are folded to one
-	per case group (see dashboard_rollup._compact_history) so the retained history does not grow
-	with the number of officers. A scope made only of assigned-case clauses has nothing to read
-	on a past day, and reading zeros there would pass for data, so it gets None, the same
-	"no data" a month before the snapshots began gets. A scope with a desk reads the desk's
-	cases on a past day: less than the officer's case list, never more.
+	Only today's snapshot rows are split by assignee and Kebele: when a day ends, its rows are
+	folded to one per case group without them (see dashboard_rollup._compact_history), and days
+	kept from before the Woreda column existed have no Woreda either. A clause that filters on
+	what a past day lacks has nothing to read there. When no clause of the scope can read the
+	day, reading zeros there would pass for data, so it gets None, the same "no data" a month
+	before the snapshots began gets. A scope with a clause that can read the day reads that
+	clause's cases: less than the caller may see, never more.
 	"""
-	assigned_only = bool(ctx.scope) and all(clause.assigned_to is not None for clause in ctx.scope)
-	if day and day < ctx.today and assigned_only:
-		return None
-	return day
+	if not (day and ctx.scope and day < ctx.today):
+		return day
+	woreda_from = rollup.woreda_history_from()
+
+	def readable(clause):
+		if clause.assigned_to is not None or clause.kebeles is not None:
+			return False
+		return clause.woredas is None or bool(woreda_from and day >= woreda_from)
+
+	return day if any(readable(clause) for clause in ctx.scope) else None
 
 
 def _month_snapshot_day(ctx, month_start, month_end):
@@ -809,9 +917,10 @@ def build_recent(ctx):
 def _visible_levels(ctx):
 	"""The levels the caller may read: their own and the ones below it, never a wider one.
 
-	A wider level would count cases outside the caller's desks as the same row, so a
-	Region desk reads Region and Woreda counts, a Woreda desk only Woreda counts, and an
-	officer on no usable desk none. The unscoped views read all three.
+	A wider level would count cases outside the caller's scope as the same row, so a
+	Region desk reads Region, Woreda and Kebele counts, a Woreda desk or a Supervisor Woreda and
+	Kebele counts, a Kebele scope only Kebele counts, and an officer on no usable desk none. The
+	unscoped views read every level.
 	"""
 	if ctx.scope is None:
 		return LEVELS
@@ -821,32 +930,63 @@ def _visible_levels(ctx):
 	return LEVELS[widest:]
 
 
+def _shown_levels(ctx):
+	"""The levels asked for, of those the caller may read. Asked for none: DEFAULT_LEVELS, or the
+	visible levels when the caller may read none of those (a Kebele scope)."""
+	visible = _visible_levels(ctx)
+	if ctx.params.level:
+		return [lvl for lvl in visible if lvl in ctx.params.level]
+	return [lvl for lvl in visible if lvl in DEFAULT_LEVELS] or list(visible)
+
+
 def _area_counts(ctx):
-	"""Today's cases per (region, woreda) after the caller's scope and the filters."""
+	"""Today's cases per (region, woreda, kebele) after the caller's scope and the filters."""
 	A = frappe.qb.DocType(rollup.AREA)
-	query = frappe.qb.from_(A).select(A.region, A.woreda, Sum(A.grievance_count).as_("grievances"))
-	return _apply_filters(query, A, ctx.params, ctx.scope).groupby(A.region, A.woreda).run(as_dict=True)
+	query = frappe.qb.from_(A).select(A.region, A.woreda, A.kebele, Sum(A.grievance_count).as_("grievances"))
+	return (
+		_apply_filters(query, A, ctx.params, ctx.scope)
+		.groupby(A.region, A.woreda, A.kebele)
+		.run(as_dict=True)
+	)
+
+
+def _level_rows(level, counts, names, region_of):
+	return [
+		{
+			"level": level,
+			"code": code,
+			"name": names.get(code, code),
+			"region_code": region_of(code),
+			"count": n,
+		}
+		for code, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+		if n
+	]
 
 
 def build_by_admin_level(ctx):
-	"""Grievance counts at each administrative level: federal, per region and per woreda.
+	"""Grievance counts at each administrative level: federal, per region, woreda and kebele.
 
 	Every count is over the same cases the caller's scope and filters leave, so the federal
-	row is the sum the region rows split, plus any case filed under no region. Regions and
-	woredas holding no case are left out, as an empty category is. A case filed above
-	Woreda level (on a Region or Zone) counts at federal and region level only.
+	row is the sum the region rows split, plus any case filed under no region. Regions,
+	woredas and kebeles holding no case are left out, as an empty category is. A case filed above
+	Woreda level (on a Region or Zone) counts at federal and region level only, one filed on a
+	Woreda at every level but kebele.
 	"""
 	rows = _area_counts(ctx)
-	visible = [lvl for lvl in _visible_levels(ctx) if not ctx.params.level or lvl in ctx.params.level]
+	visible = _shown_levels(ctx)
 
-	by_region, by_woreda, woreda_region = {}, {}, {}
+	by_region, by_woreda, by_kebele, region_of = {}, {}, {}, {}
 	for r in rows:
 		n = int(r.grievances or 0)
 		if r.region:
 			by_region[r.region] = by_region.get(r.region, 0) + n
 		if r.woreda:
 			by_woreda[r.woreda] = by_woreda.get(r.woreda, 0) + n
-			woreda_region[r.woreda] = r.region or None
+			region_of[(LEVEL_WOREDA, r.woreda)] = r.region or None
+		if r.kebele:
+			by_kebele[r.kebele] = by_kebele.get(r.kebele, 0) + n
+			region_of[(LEVEL_KEBELE, r.kebele)] = r.region or None
 
 	result = []
 	if LEVEL_FEDERAL in visible:
@@ -861,31 +1001,13 @@ def build_by_admin_level(ctx):
 			}
 		)
 	if LEVEL_REGION in visible:
-		names = _region_names()
-		result += [
-			{
-				"level": LEVEL_REGION,
-				"code": code,
-				"name": names.get(code, code),
-				"region_code": code,
-				"count": n,
-			}
-			for code, n in sorted(by_region.items(), key=lambda kv: (-kv[1], kv[0]))
-			if n
-		]
+		result += _level_rows(LEVEL_REGION, by_region, _region_names(), lambda code: code)
 	if LEVEL_WOREDA in visible:
 		names = area_names(C.AREA_LEVEL_WOREDA, by_woreda)
-		result += [
-			{
-				"level": LEVEL_WOREDA,
-				"code": code,
-				"name": names.get(code, code),
-				"region_code": woreda_region[code],
-				"count": n,
-			}
-			for code, n in sorted(by_woreda.items(), key=lambda kv: (-kv[1], kv[0]))
-			if n
-		]
+		result += _level_rows(LEVEL_WOREDA, by_woreda, names, lambda code: region_of[(LEVEL_WOREDA, code)])
+	if LEVEL_KEBELE in visible:
+		names = area_names(C.AREA_LEVEL_KEBELE, by_kebele)
+		result += _level_rows(LEVEL_KEBELE, by_kebele, names, lambda code: region_of[(LEVEL_KEBELE, code)])
 	return result
 
 
@@ -975,7 +1097,7 @@ CHARTS = {
 	"grvNetBacklogTrend": Chart(build_net_backlog_trend, params=FILTERS | {"from_date", "granularity"}),
 	"grvStatusDistribution": Chart(build_status_distribution),
 	"grvByCategory": Chart(build_by_category),
-	"grvByAdminLevel": Chart(build_by_admin_level, params=FILTERS | {"level"}, by_woreda=True),
+	"grvByAdminLevel": Chart(build_by_admin_level, params=FILTERS | {"level"}),
 	"grvCategoryResolution": Chart(build_category_resolution, params=PERIOD),
 	"grvAvgResolutionByCategory": Chart(build_avg_resolution_by_category, params=PERIOD),
 	"grvPerformanceScore": Chart(build_performance_score, params=FILTERS | {"month"}),
@@ -994,16 +1116,13 @@ PUBLIC_CHARTS = tuple(chart_id for chart_id, chart in CHARTS.items() if chart.pu
 def get_chart(chart_id, params, admin, scope=None):
 	"""Rows and as_of for one chart, from cache when possible. Raises on failure.
 
-	`scope` is caller_scope() for the officer view; None otherwise. The admin view is never
-	scoped, because its live charts read Grievance and would ignore it.
+	`scope` is request_scope()'s scope for the officer view; None otherwise. The admin view is
+	never scoped, because its live charts read Grievance and would ignore it. Every rollup has the
+	Region, Woreda and Kebele, so every chart honours every clause.
 	"""
 	if admin and scope is not None:
 		raise ValueError("The admin view cannot be scoped")
 	chart = CHARTS[chart_id]
-	if scope and not chart.by_woreda:
-		# The daily rollup has no Woreda column, so a Woreda desk cannot be applied to this
-		# chart and contributes nothing, as every desk below Region level did before.
-		scope = tuple(clause for clause in scope if clause.woredas is None)
 	live = admin and chart.live_for_admin
 	refreshed = rollup.as_of()
 	used = params.used_by(chart)

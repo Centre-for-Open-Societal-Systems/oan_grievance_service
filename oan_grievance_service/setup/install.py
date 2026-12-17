@@ -683,7 +683,6 @@ def seed_all():
 		"response_templates": seed_response_templates(),
 		"notification_recipient_field": seed_recipient_custom_field(),
 		"notifications": seed_notifications(),
-		"administrative_areas": seed_administrative_areas(),
 		"region_ticket_codes": seed_region_ticket_codes(),
 		"unlocated_area": seed_unlocated_area(),
 		"holiday_list": seed_holiday_list(),
@@ -817,25 +816,6 @@ def seed_grievance_types():
 		frappe.get_doc(row).insert(ignore_permissions=True, set_name=row.get("type_code"))
 		made.append(name)
 	return made
-
-
-def seed_administrative_areas():
-	"""Seed pre-calculated Ethiopian administrative area tree (21,028 nodes) from the JSON seed if empty."""
-	if frappe.db.count("Grievance Administrative Area") > 0:
-		return 0
-
-	seed_path = os.path.join(os.path.dirname(__file__), "data", "ethiopia_administrative_areas.json.gz")
-	if not os.path.exists(seed_path):
-		return 0
-
-	with gzip.open(seed_path, "rt", encoding="utf-8") as f:
-		seed = json.load(f)
-
-	frappe.db.bulk_insert(
-		"Grievance Administrative Area", seed["columns"], seed["rows"], ignore_duplicates=True
-	)
-
-	return frappe.db.count("Grievance Administrative Area")
 
 
 def seed_region_ticket_codes():

@@ -3,6 +3,7 @@
 import frappe
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
+	api_doc,
 	handle_api_errors,
 	parse_multi_value,
 	success_response,
@@ -22,6 +23,7 @@ route = prefixed("/api/v1/administrative-areas")
 	tier="public-reference",
 	cache_seconds=C.REFERENCE_CACHE_SECONDS,
 )
+@api_doc(summary="Fetch administrative areas", tags=["Administrative Areas"])
 @handle_api_errors
 def get_areas(
 	parent: str | list[str] | None = None,
@@ -95,6 +97,7 @@ def get_areas(
 	tier="public-reference",
 	cache_seconds=C.REFERENCE_CACHE_SECONDS,
 )
+@api_doc(summary="Fetch ancestor hierarchy", tags=["Administrative Areas"])
 @handle_api_errors
 def get_area_ancestors(area_id_or_path: str):
 	"""Public endpoint to fetch ancestor breadcrumbs for an administrative area."""

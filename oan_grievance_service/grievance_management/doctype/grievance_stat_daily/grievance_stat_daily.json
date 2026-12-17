@@ -2,12 +2,14 @@
  "actions": [],
  "autoname": "hash",
  "creation": "2026-09-30 16:00:00.000000",
- "description": "Dashboard rollup: grievance events per day, region, category and department. Rebuilt by the scheduler; never edited by hand.",
+ "description": "Dashboard rollup: grievance events per day, region, woreda, kebele, category and department. Rebuilt by the scheduler; never edited by hand.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "stat_date",
   "region",
+  "woreda",
+  "kebele",
   "service_category",
   "assigned_dept",
   "assigned_to",
@@ -38,6 +40,20 @@
    "fieldtype": "Data",
    "in_standard_filter": 1,
    "label": "Region"
+  },
+  {
+   "description": "Code of the Woreda the case was filed under (its name when the Woreda has no code); empty when the area sits under no Woreda.",
+   "fieldname": "woreda",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Woreda"
+  },
+  {
+   "description": "Code of the Kebele the case was filed under (its name when the Kebele has no code); empty when the case was filed above Kebele level.",
+   "fieldname": "kebele",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Kebele"
   },
   {
    "fieldname": "service_category",
@@ -127,7 +143,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-04 10:00:00.000000",
+ "modified": "2026-12-15 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Management",
  "name": "Grievance Stat Daily",

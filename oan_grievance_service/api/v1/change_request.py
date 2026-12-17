@@ -9,6 +9,7 @@ import frappe
 from frappe import _
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
+	api_doc,
 	handle_api_errors,
 	page_meta,
 	success_response,
@@ -181,6 +182,7 @@ def _can_view(req, user):
 
 @route("", methods=("GET",), summary="List change requests", tier="officer-core")
 @validate_request(ListChangeRequestsRequest)
+@api_doc(summary="List change requests", tags=["Change Requests"])
 @handle_api_errors
 def list_requests(
 	status: str | None = "Pending",
@@ -339,6 +341,7 @@ def list_requests(
 
 
 @route("/<name>", methods=("GET",), summary="Get a change request", tier="officer-core")
+@api_doc(summary="Get a change request", tags=["Change Requests"])
 @handle_api_errors
 def get_request(name: str, **kwargs):
 	if not frappe.db.exists(DOCTYPE, name):
@@ -355,6 +358,7 @@ def get_request(name: str, **kwargs):
 
 @route("/<name>/decide", methods=("POST",), summary="Approve or reject a change request", tier="officer-core")
 @validate_request(DecideChangeRequest)
+@api_doc(summary="Approve or reject a change request", tags=["Change Requests"])
 @handle_api_errors
 def decide(name: str, decision: str, note: str | None = None, **kwargs):
 	"""Rule on a request. Only the person it is pending with, or an admin, may decide."""
