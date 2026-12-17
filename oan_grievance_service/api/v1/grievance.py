@@ -11,6 +11,7 @@ from typing import Literal
 import frappe
 from frappe import N_, _
 from frappe.utils import add_days, get_datetime, getdate, now_datetime, today
+from oan_auth_service.api.idempotency import idempotent
 from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
 	PageParams,
@@ -1100,6 +1101,7 @@ def _current_state(doc, extra=None, as_submitter=False):
 @validate_request(SubmitGrievanceRequest)
 @handle_api_errors
 @require_permission("Grievance", "create")
+@idempotent
 def submit(**kwargs):
 	"""File a grievance: one insert, straight into Submitted. Files sent as multipart
 	attach to the submission entry."""
@@ -1541,6 +1543,7 @@ def _ensure_owner(doc):
 @validate_request(GrievanceFeedbackRequest)
 @handle_api_errors
 @require_permission("Grievance", "write")
+@idempotent
 def feedback(
 	ticket_number: str,
 	rating: int,
