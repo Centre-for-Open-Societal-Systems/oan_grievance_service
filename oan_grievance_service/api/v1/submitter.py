@@ -190,7 +190,9 @@ def _create_or_update_submitter_profile(
 
 	from oan_grievance_service.services.resolvers import resolve_administrative_area
 
-	admin_area = resolve_administrative_area(administrative_area) if administrative_area else None
+	admin_area = (
+		resolve_administrative_area(administrative_area, from_mds=True) if administrative_area else None
+	)
 
 	admin_unit = administrative_unit
 	if admin_unit:

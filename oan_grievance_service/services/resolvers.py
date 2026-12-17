@@ -6,9 +6,14 @@
 import frappe
 from frappe import _
 
+from oan_grievance_service.services import mds_geo_sync
 
-def resolve_administrative_area(area_identifier):
+
+def resolve_administrative_area(area_identifier, from_mds=False):
 	"""Resolve an area identifier (ID, path_code, or unique code) to canonical doc name.
+
+	With `from_mds`, a code this site does not hold yet is brought in from MDS first. Only the
+	intake paths pass it: a read or a filter should not insert areas.
 
 	Note: area_name is intentionally excluded for lower-level tiers because display names
 	recur across regions/woredas (e.g. over 100 kebeles named '1' or '2'). For Region tier,
@@ -25,6 +30,7 @@ def resolve_administrative_area(area_identifier):
 		or frappe.db.get_value(
 			"Grievance Administrative Area", {"area_name": area_identifier, "level_name": "Region"}, "name"
 		)
+		or (mds_geo_sync.ensure_area(area_identifier) if from_mds else None)
 	)
 
 

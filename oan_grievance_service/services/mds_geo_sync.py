@@ -8,6 +8,9 @@ Reads the public geography catalogue endpoints:
 - GET <mds_base_url>/public/geography/units?page=<n>&page_size=1000
 """
 
+import csv
+import io
+import re
 from contextlib import contextmanager
 
 import frappe
@@ -25,6 +28,8 @@ JOB_QUEUE = "long"
 JOB_TIMEOUT = 3600
 REQUEST_TIMEOUT = (10, 30)
 PAGE_SIZE = 1000
+MISS_TTL = 600
+CODE_PATTERN = re.compile(r"[\w-]{2,40}")
 
 _LEVEL_MAP = {
 	"country": "Country",
@@ -137,26 +142,20 @@ def _apply_units(units: list[dict], leaf_levels: set[str]) -> dict:
 			if not code:
 				continue
 			seen_codes.add(code)
-			level_raw = (unit.get("level") or "").strip().lower()
-			level_name = _LEVEL_MAP.get(level_raw, "Other")
+			fields = _unit_fields(unit, leaf_levels)
 			parent_code = (unit.get("parent_unit_id") or "").strip()
 			parent_name = (
 				existing[parent_code].name if parent_code and parent_code in existing else world_name
 			)
-			is_active = 1 if (unit.get("status") or "ACTIVE").upper() == "ACTIVE" else 0
-			is_group = 0 if level_raw in leaf_levels else 1
-			area_name = (unit.get("name") or code).strip()
-			valid_from = _iso_date(unit.get("valid_from"))
-			valid_to = _iso_date(unit.get("valid_to"))
 
 			row = existing.get(code)
 			if row:
 				changed = (
-					row.area_name != area_name
-					or row.level_name != level_name
+					row.area_name != fields["area_name"]
+					or row.level_name != fields["level_name"]
 					or row.parent_administrative_area != parent_name
-					or cint(row.is_active) != is_active
-					or cint(row.is_group) != is_group
+					or cint(row.is_active) != fields["is_active"]
+					or cint(row.is_group) != fields["is_group"]
 				)
 				if not changed:
 					unchanged += 1
@@ -164,33 +163,13 @@ def _apply_units(units: list[dict], leaf_levels: set[str]) -> dict:
 				if row.parent_administrative_area != parent_name:
 					tree_dirty = True
 				doc = frappe.get_doc(DOCTYPE, row.name)
-				doc.update(
-					{
-						"area_name": area_name,
-						"level_name": level_name,
-						"parent_administrative_area": parent_name,
-						"is_active": is_active,
-						"is_group": is_group,
-						"valid_from": valid_from,
-						"valid_to": valid_to,
-					}
-				)
+				doc.update({**fields, "parent_administrative_area": parent_name})
 				doc.save(ignore_permissions=True)
 				existing[code] = doc
 				updated += 1
 			else:
 				doc = frappe.get_doc(
-					{
-						"doctype": DOCTYPE,
-						"code": code,
-						"area_name": area_name,
-						"level_name": level_name,
-						"parent_administrative_area": parent_name,
-						"is_active": is_active,
-						"is_group": is_group,
-						"valid_from": valid_from,
-						"valid_to": valid_to,
-					}
+					{"doctype": DOCTYPE, "code": code, "parent_administrative_area": parent_name, **fields}
 				).insert(ignore_permissions=True)
 				existing[code] = doc
 				tree_dirty = True
@@ -247,6 +226,91 @@ def _fetch_all_units(base_url: str, version: int | None = None) -> list[dict]:
 	return units
 
 
+def ensure_area(code: str) -> str | None:
+	"""Bring one area, and the ancestors missing here, in from MDS; its doc name, or None.
+
+	For a code the daily sync has not brought in yet. MDS has no single-unit lookup, so each
+	level's CSV is read from the deepest level up. A code MDS does not have, or a failed call,
+	is remembered for MISS_TTL seconds so a repeated bad code costs one lookup.
+	"""
+	code = (code or "").strip()
+	settings = frappe.get_cached_doc("Grievance Settings")
+	base_url = (settings.mds_base_url or "").strip().rstrip("/")
+	miss_key = f"mds_area_miss:{code}"
+	if (
+		not CODE_PATTERN.fullmatch(code)
+		or not cint(settings.mds_geo_sync_enabled)
+		or not base_url
+		or frappe.cache.get_value(miss_key)
+	):
+		return None
+	try:
+		name = _insert_unit_chain(base_url, code)
+	except Exception:
+		oplog.log_error(title="MDS area lookup failed")
+		name = None
+	if not name:
+		frappe.cache.set_value(miss_key, 1, expires_in_sec=MISS_TTL)
+	return name
+
+
+def _insert_unit_chain(base_url: str, code: str) -> str | None:
+	levels = _get_json(f"{base_url}/public/geography").get("levels") or []
+	depth = _level_order(levels)
+	leaf_levels = _leaf_levels(levels)
+	deepest_first = sorted(depth, key=depth.get, reverse=True)
+	level_units: dict[str, dict] = {}
+
+	def find(unit_id: str, below_depth: int) -> dict | None:
+		for level in deepest_first:
+			if depth[level] >= below_depth:
+				continue
+			if level not in level_units:
+				level_units[level] = _get_level_units(base_url, level)
+			if unit_id in level_units[level]:
+				return level_units[level][unit_id]
+		return None
+
+	chain = []
+	unit = find(code, len(depth))
+	while unit:
+		chain.append(unit)
+		parent_code = (unit.get("parent_unit_id") or "").strip()
+		if not parent_code or frappe.db.exists(DOCTYPE, {"code": parent_code}):
+			break
+		unit = find(parent_code, depth[unit["level"].lower()])
+
+	world_name = frappe.db.get_value(DOCTYPE, {"area_name": "World", "depth": 0}, "name")
+	name = None
+	for unit in reversed(chain):
+		parent_code = (unit.get("parent_unit_id") or "").strip()
+		parent_name = frappe.db.get_value(DOCTYPE, {"code": parent_code}, "name") if parent_code else None
+		doc = frappe.get_doc(
+			{
+				"doctype": DOCTYPE,
+				"code": unit["unit_id"],
+				"parent_administrative_area": parent_name or world_name,
+				**_unit_fields(unit, leaf_levels),
+			}
+		).insert(ignore_permissions=True)
+		name = doc.name
+	return name
+
+
+def _get_level_units(base_url: str, level: str) -> dict[str, dict]:
+	url = f"{base_url}/public/geography/levels/{level}/units.csv"
+	try:
+		response = requests.get(url, timeout=(REQUEST_TIMEOUT[0], 60))
+	except requests.RequestException as exc:
+		frappe.throw(_("MDS request failed: {0}").format(type(exc).__name__), frappe.ValidationError)
+	if response.status_code != 200:
+		frappe.throw(
+			_("MDS returned HTTP {0} for {1}.").format(response.status_code, url),
+			frappe.ValidationError,
+		)
+	return {row["unit_id"]: row for row in csv.DictReader(io.StringIO(response.text))}
+
+
 def _get_json(url: str, params: dict | None = None) -> dict:
 	try:
 		response = requests.get(url, params=params, timeout=REQUEST_TIMEOUT)
@@ -285,6 +349,19 @@ def _level_order(levels: list[dict]) -> dict[str, int]:
 def _leaf_levels(levels: list[dict]) -> set[str]:
 	parents = {lvl.get("parent_level_id") for lvl in levels if lvl.get("parent_level_id")}
 	return {(lvl.get("level") or "").lower() for lvl in levels if lvl.get("level_id") not in parents}
+
+
+def _unit_fields(unit: dict, leaf_levels: set[str]) -> dict:
+	"""The Grievance Administrative Area fields an MDS unit carries, apart from code and parent."""
+	level_raw = (unit.get("level") or "").strip().lower()
+	return {
+		"area_name": (unit.get("name") or unit.get("unit_id") or "").strip(),
+		"level_name": _LEVEL_MAP.get(level_raw, "Other"),
+		"is_active": 1 if (unit.get("status") or "ACTIVE").upper() == "ACTIVE" else 0,
+		"is_group": 0 if level_raw in leaf_levels else 1,
+		"valid_from": _iso_date(unit.get("valid_from")),
+		"valid_to": _iso_date(unit.get("valid_to")),
+	}
 
 
 def _iso_date(value: str | None) -> str | None:

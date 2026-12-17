@@ -1143,7 +1143,7 @@ def submit(**kwargs):
 
 	area = kwargs.get("administrative_area")
 	if area:
-		doc.administrative_area = resolve_administrative_area(area) or area
+		doc.administrative_area = resolve_administrative_area(area, from_mds=True) or area
 
 	doc.service_category = kwargs.get("service_category") or get_default_category()
 	grievance_type = kwargs.get("grievance_type")
