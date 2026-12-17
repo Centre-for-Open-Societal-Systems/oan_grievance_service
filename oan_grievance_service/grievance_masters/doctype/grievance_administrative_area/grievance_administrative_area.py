@@ -37,6 +37,13 @@ class GrievanceAdministrativeArea(NestedSet):
 		self.set_tree_metadata()
 		self.validate_ticket_code()
 
+	def on_update(self):
+		# The MDS sync sets this flag and rebuilds the tree once at the end; per-row
+		# nested-set maintenance rewrites lft/rgt across the whole table on every insert.
+		if frappe.flags.ignore_nsm:
+			return
+		super().on_update()
+
 	def validate_ticket_code(self):
 		"""Check the ticket character here, where an admin can still fix it.
 
