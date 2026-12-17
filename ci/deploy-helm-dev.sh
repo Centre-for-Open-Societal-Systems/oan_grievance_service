@@ -85,10 +85,21 @@ if ! helm upgrade --install grievance "${CHART_TGZ}" --namespace "${NS}" -f "${V
   kubectl -n "${NS}" get events --field-selector type=Warning --sort-by=.lastTimestamp --no-headers \
     -o custom-columns=TIME:.lastTimestamp,REASON:.reason,OBJECT:.involvedObject.name,MESSAGE:.message \
     | grep -v FailedGetResourceMetric | tail -20 || true
-  for pod in $(kubectl -n "${NS}" get pods --no-headers \
-    -o custom-columns=NAME:.metadata.name,PHASE:.status.phase | awk '$2 != "Running" && $2 != "Succeeded" {print $1}'); do
+  for pod in $(kubectl -n "${NS}" get pods -o json | python3 -c '
+import json, sys
+for p in json.load(sys.stdin).get("items", []):
+    phase = p.get("status", {}).get("phase", "")
+    statuses = p.get("status", {}).get("initContainerStatuses", []) + p.get("status", {}).get("containerStatuses", [])
+    unhealthy = phase not in ("Running", "Succeeded") or any(
+        not s.get("ready", False) and s.get("state", {}).get("terminated", {}).get("reason") != "Completed"
+        for s in statuses
+    )
+    if unhealthy:
+        print(p["metadata"]["name"])
+'); do
     echo "=== logs of ${pod} ==="
     kubectl -n "${NS}" logs "${pod}" --all-containers --tail=40 || true
+    kubectl -n "${NS}" logs "${pod}" --all-containers --previous --tail=40 2>/dev/null || true
   done
   if [ -n "${DEPLOYED}" ]; then
     echo "=== rolling back to revision ${DEPLOYED} ==="
