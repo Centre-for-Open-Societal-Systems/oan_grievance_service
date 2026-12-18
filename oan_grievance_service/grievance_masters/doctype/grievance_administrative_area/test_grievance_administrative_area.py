@@ -222,7 +222,7 @@ class TestAdministrativeArea(FrappeTestCase):
 			self.assertEqual(area["level_name"], "Zone")
 
 		# Ancestor breadcrumbs lookup
-		res_ancestors = get_areas(ancestors_of="region-ET14")
+		res_ancestors = get_areas(ancestors_of=r14)
 		self.assertIn("data", res_ancestors)
 		self.assertIn("breadcrumbs", res_ancestors["data"])
 		self.assertGreaterEqual(len(res_ancestors["data"]["breadcrumbs"]), 1)
