@@ -5819,11 +5819,12 @@ paths:
       tags:
       - Administration
       summary: List officer statistics
-      description: Per-officer grievances assigned, grievances resolved, average resolution time in hours
-        and resolution rate (percent), for L1 and L2 officers staffing an active RBAC desk. Computed live
-        from Grievance on every call. Assigned counts grievances currently assigned to the officer, scoped
-        to the department when one is given. Resolved counts those at Resolved or Closed. Average resolution
-        time runs from creation to resolution and is null until the officer has resolved a case.
+      description: Per-officer grievances assigned, active (not Rejected/Resolved/Closed), resolved, average
+        resolution time in hours and resolution rate (percent), for officers staffing an active RBAC desk
+        at any active role level (L1, L2, L3, L4, ...). Computed live from Grievance on every call. Assigned
+        counts grievances currently assigned to the officer, scoped to the department when one is given.
+        Resolved counts those at Resolved or Closed. Average resolution time runs from creation to resolution
+        and is null until the officer has resolved a case.
       operationId: get_api_v1_officers_statistics
       responses:
         '200':
@@ -5884,9 +5885,6 @@ paths:
         in: query
         required: false
         schema:
-          enum:
-          - L1
-          - L2
           type: string
           default: null
           nullable: true
@@ -11349,13 +11347,13 @@ components:
           default: null
           nullable: true
         level:
-          enum:
-          - L1
-          - L2
           type: string
         role_level:
           type: string
         assigned:
+          type: integer
+        active_assigned:
+          default: 0
           type: integer
         resolved:
           type: integer

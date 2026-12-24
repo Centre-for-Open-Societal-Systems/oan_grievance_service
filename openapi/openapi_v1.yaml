@@ -623,6 +623,10 @@ paths:
           type: string
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.list_grievances
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - read
       security:
       - BearerAuth: []
     post:
@@ -672,6 +676,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.submit
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -749,6 +757,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.action
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -813,6 +825,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.feedback
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -880,6 +896,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.timeline
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/grievances/{ticket_number}/export:
@@ -983,6 +1003,10 @@ paths:
         description: 'Language of the form''s own wording: en (English) or am (Amharic)'
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.export_form
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - export
       security:
       - BearerAuth: []
   /api/v1/grievances/{ticket_number}/message:
@@ -1045,6 +1069,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.message
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -1114,6 +1142,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.reassign
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Change Request
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -1186,6 +1218,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.external_referral
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Change Request
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -1254,6 +1290,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.field_visit
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Change Request
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -1315,6 +1355,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.decide_reassignment
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -1381,6 +1425,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.defer_sla
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Change Request
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -1442,6 +1490,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.decide_deferral
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -1510,6 +1562,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.confirm_duplicate
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Change Request
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -1571,6 +1627,10 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.dismiss_duplicate
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Change Request
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -1649,6 +1709,10 @@ paths:
         description: Filter templates by service category
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.response_templates
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Change Request
+        permissions:
+        - create
       security:
       - BearerAuth: []
   /api/v1/grievances/summary:
@@ -1706,6 +1770,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.summary
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/grievances/options:
@@ -1803,6 +1871,10 @@ paths:
         description: Administrative area ID to filter officer assignments
       x-legacy-rpc-method: oan_grievance_service.api.v1.grievance.options
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/guest/grievance:
@@ -1925,6 +1997,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.validate_uploads
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -1986,6 +2062,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.submit_documents
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions: &id002
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -2046,6 +2126,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.get_attachments
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance
+        permissions: &id003
+        - read
       security:
       - BearerAuth: []
   /api/v1/grievances/{ticket_number}/attachments:
@@ -2108,6 +2192,9 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.submit_documents
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions: *id002
       security:
       - BearerAuth: []
       requestBody:
@@ -2175,6 +2262,9 @@ paths:
         description: Unique grievance ticket number (e.g. 3-001-002A-0 or 3001002A0)
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.get_attachments
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions: *id003
       security:
       - BearerAuth: []
   /api/v1/farmers/{farmer_id}/documents:
@@ -2302,6 +2392,10 @@ paths:
         description: Uploaded on or before this date (YYYY-MM-DD, the site's time zone)
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.list_farmer_documents
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/attachments/{attachment_id}/view:
@@ -2376,6 +2470,10 @@ paths:
         description: 'Send Content-Disposition: attachment (Save As) instead of inline'
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.view
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/attachments/{attachment_id}/download:
@@ -2438,6 +2536,10 @@ paths:
         description: Attachment Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.download
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/attachments/{attachment_id}:
@@ -2500,6 +2602,10 @@ paths:
         description: Attachment Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.delete
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions: &id004
+        - write
       security:
       - BearerAuth: []
     post:
@@ -2561,6 +2667,9 @@ paths:
         description: Attachment Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.attachment.delete
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance
+        permissions: *id004
       security:
       - BearerAuth: []
   /api/v1/category-assignments:
@@ -2650,6 +2759,10 @@ paths:
           nullable: true
       x-legacy-rpc-method: oan_grievance_service.api.v1.category_assignment.list_assignments
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - report
       security:
       - BearerAuth: []
     post:
@@ -2701,6 +2814,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.category_assignment.create_assignment
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Settings
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -2762,6 +2879,10 @@ paths:
         description: Assignment identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.category_assignment.get_assignment
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - report
       security:
       - BearerAuth: []
     patch:
@@ -2821,6 +2942,10 @@ paths:
         description: Assignment identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.category_assignment.update_assignment
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Settings
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -2882,6 +3007,10 @@ paths:
         description: Assignment identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.category_assignment.deactivate_assignment
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Settings
+        permissions:
+        - write
       security:
       - BearerAuth: []
   /api/v1/change-requests:
@@ -3245,6 +3374,10 @@ paths:
         description: Rows for grvRecent
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_charts
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - report
       security:
       - BearerAuth: []
   /api/v1/charts/grvKpis:
@@ -3352,6 +3485,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvKpis
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvPerformanceKpis:
@@ -3459,6 +3596,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvPerformanceKpis
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvMonthlyTrend:
@@ -3566,6 +3707,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvMonthlyTrend
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvWeeklyTrend:
@@ -3673,6 +3818,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvWeeklyTrend
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvNetBacklogTrend:
@@ -3780,6 +3929,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvNetBacklogTrend
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvStatusDistribution:
@@ -3887,6 +4040,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvStatusDistribution
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvByCategory:
@@ -3994,6 +4151,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvByCategory
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvByAdminLevel:
@@ -4101,6 +4262,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvByAdminLevel
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvCategoryResolution:
@@ -4208,6 +4373,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvCategoryResolution
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvAvgResolutionByCategory:
@@ -4315,6 +4484,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvAvgResolutionByCategory
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvPerformanceScore:
@@ -4422,6 +4595,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvPerformanceScore
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvResolutionRateByRegion:
@@ -4529,6 +4706,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvResolutionRateByRegion
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvSlaRisk:
@@ -4636,6 +4817,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvSlaRisk
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvPendingDuplicates:
@@ -4743,6 +4928,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvPendingDuplicates
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvOldestOpen:
@@ -4850,6 +5039,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvOldestOpen
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvFilterRegions:
@@ -4957,6 +5150,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvFilterRegions
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/charts/grvFilterCategories:
@@ -5064,6 +5261,10 @@ paths:
         description: Period size for grvNetBacklogTrend
       x-legacy-rpc-method: oan_grievance_service.api.v1.charts.get_public_chart_grvFilterCategories
       x-gateway-tier: public-dashboards
+      x-required-permissions:
+      - doctype: Grievance Stat Daily
+        permissions:
+        - read
       security:
       - FrappeTokenAuth: []
   /api/v1/notification-templates:
@@ -5168,6 +5369,10 @@ paths:
           nullable: true
       x-legacy-rpc-method: oan_grievance_service.api.v1.notification_template.list_notification_templates
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Notification
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/notification-templates/options:
@@ -5217,6 +5422,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.notification_template.get_notification_template_options
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Notification
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/notification-templates/placeholders:
@@ -5266,6 +5475,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.notification_template.get_notification_placeholders
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Notification
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/notification-templates/{template}:
@@ -5321,6 +5534,10 @@ paths:
         description: Template identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.notification_template.get_notification_template
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Notification
+        permissions:
+        - read
       security:
       - BearerAuth: []
     patch:
@@ -5375,6 +5592,10 @@ paths:
         description: Template identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.notification_template.update_notification_template
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Notification
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -5514,6 +5735,10 @@ paths:
           nullable: true
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer.list_officers
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - report
       security:
       - BearerAuth: []
     post:
@@ -5574,6 +5799,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer.create_officer
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -5656,6 +5885,10 @@ paths:
           type: integer
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer.officer_candidates
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - write
       security:
       - BearerAuth: []
   /api/v1/officers/status-counts:
@@ -5762,6 +5995,10 @@ paths:
           nullable: true
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer.officer_status_counts
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - report
       security:
       - BearerAuth: []
   /api/v1/officers/{officer}:
@@ -5818,6 +6055,10 @@ paths:
         description: Officer identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer.get_officer
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - report
       security:
       - BearerAuth: []
     patch:
@@ -5878,6 +6119,10 @@ paths:
         description: Officer identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer.update_officer
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -5943,6 +6188,10 @@ paths:
         description: Officer identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer.reset_temporary_password
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Settings
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -5956,11 +6205,12 @@ paths:
       tags:
       - Administration
       summary: List officer statistics
-      description: Per-officer grievances assigned, grievances resolved, average resolution time in hours
-        and resolution rate (percent), for L1 and L2 officers staffing an active RBAC desk. Computed live
-        from Grievance on every call. Assigned counts grievances currently assigned to the officer, scoped
-        to the department when one is given. Resolved counts those at Resolved or Closed. Average resolution
-        time runs from creation to resolution and is null until the officer has resolved a case.
+      description: Per-officer grievances assigned, active (not Rejected/Resolved/Closed), resolved, average
+        resolution time in hours and resolution rate (percent), for officers staffing an active RBAC desk
+        at any active role level (L1, L2, L3, L4, ...). Computed live from Grievance on every call. Assigned
+        counts grievances currently assigned to the officer, scoped to the department when one is given.
+        Resolved counts those at Resolved or Closed. Average resolution time runs from creation to resolution
+        and is null until the officer has resolved a case.
       operationId: get_api_v1_officers_statistics
       responses:
         '200':
@@ -6021,9 +6271,6 @@ paths:
         in: query
         required: false
         schema:
-          enum:
-          - L1
-          - L2
           type: string
           default: null
           nullable: true
@@ -6036,6 +6283,10 @@ paths:
           nullable: true
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer_statistics.list_officer_statistics
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - report
       security:
       - BearerAuth: []
   /api/v1/orgs:
@@ -6087,6 +6338,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.organization.register_organization
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance Organization
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -6199,6 +6454,10 @@ paths:
           type: string
       x-legacy-rpc-method: oan_grievance_service.api.v1.organization.list_organizations
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Organization
+        permissions:
+        - report
       security:
       - BearerAuth: []
   /api/v1/orgs/me:
@@ -6248,6 +6507,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.organization.get_my_organization
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance Organization
+        permissions:
+        - create
       security:
       - BearerAuth: []
     patch:
@@ -6297,6 +6560,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.organization.update_my_organization
       x-gateway-tier: citizen-intake
+      x-required-permissions:
+      - doctype: Grievance Organization
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -6359,6 +6626,10 @@ paths:
         description: Org Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.organization.get_organization
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Organization
+        permissions:
+        - report
       security:
       - BearerAuth: []
   /api/v1/orgs/{org_id}/status:
@@ -6417,6 +6688,10 @@ paths:
         description: Org Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.organization.set_organization_status
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Organization
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -6515,6 +6790,10 @@ paths:
         description: Matches title, designation or ID
       x-legacy-rpc-method: oan_grievance_service.api.v1.positions.list_positions
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Officer Position
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/response-templates:
@@ -6623,6 +6902,10 @@ paths:
           nullable: true
       x-legacy-rpc-method: oan_grievance_service.api.v1.response_config.list_response_templates
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Response Template
+        permissions:
+        - report
       security:
       - BearerAuth: []
     post:
@@ -6670,6 +6953,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.response_config.create_response_template
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Response Template
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -6731,6 +7018,10 @@ paths:
         description: Template identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.response_config.get_response_template
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Response Template
+        permissions:
+        - report
       security:
       - BearerAuth: []
     patch:
@@ -6785,6 +7076,10 @@ paths:
         description: Template identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.response_config.update_response_template
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Response Template
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -6845,6 +7140,10 @@ paths:
         description: Template identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.response_config.deactivate_response_template
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Response Template
+        permissions:
+        - write
       security:
       - BearerAuth: []
   /api/v1/role-levels:
@@ -6929,6 +7228,10 @@ paths:
         description: Search term matching level code, name, or description
       x-legacy-rpc-method: oan_grievance_service.api.v1.role_level.list_role_levels
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Role Level
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/role-levels/{level_code}:
@@ -6985,6 +7288,10 @@ paths:
         description: Unique grievance role level code (e.g. 'nodal_officer', 'department_head')
       x-legacy-rpc-method: oan_grievance_service.api.v1.role_level.get_role_level
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Role Level
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/service-providers:
@@ -7081,6 +7388,10 @@ paths:
           ones.
       x-legacy-rpc-method: oan_grievance_service.api.v1.service_provider.list_service_providers
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Service Provider
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/service-providers/{provider_id}:
@@ -7137,6 +7448,10 @@ paths:
         description: Provider Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.service_provider.get_service_provider
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Service Provider
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/service-provider-sources:
@@ -7186,6 +7501,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.service_provider_source.list_service_provider_sources
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Service Provider Source
+        permissions:
+        - read
       security:
       - BearerAuth: []
   /api/v1/service-provider-sources/{source_name}/sync:
@@ -7245,6 +7564,10 @@ paths:
         description: Source Name identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.service_provider_source.sync_service_provider_source
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Service Provider Source
+        permissions:
+        - write
       security:
       - BearerAuth: []
   /api/v1/sla-rules:
@@ -7364,6 +7687,10 @@ paths:
           nullable: true
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_rules.list_rules
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance SLA Rule
+        permissions:
+        - report
       security:
       - BearerAuth: []
     post:
@@ -7425,6 +7752,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_rules.create_rule
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance SLA Rule
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -7549,6 +7880,10 @@ paths:
           nullable: true
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_rules.list_clusters
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance SLA Rule
+        permissions:
+        - report
       security:
       - BearerAuth: []
   /api/v1/sla-rules/clusters/{rule_id}:
@@ -7623,6 +7958,10 @@ paths:
         description: Rule Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_rules.update_cluster
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance SLA Rule
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -7688,6 +8027,10 @@ paths:
         description: Rule Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_rules.delete_cluster
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance SLA Rule
+        permissions:
+        - delete
       security:
       - BearerAuth: []
   /api/v1/sla-rules/{rule_id}:
@@ -7743,6 +8086,10 @@ paths:
         description: Rule Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_rules.get_rule
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance SLA Rule
+        permissions:
+        - report
       security:
       - BearerAuth: []
     patch:
@@ -7810,6 +8157,10 @@ paths:
         description: Rule Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_rules.update_rule
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance SLA Rule
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -7872,6 +8223,10 @@ paths:
         description: Rule Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_rules.delete_rule
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance SLA Rule
+        permissions:
+        - delete
       security:
       - BearerAuth: []
   /api/v1/sla-policy:
@@ -7923,6 +8278,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_settings.get_global_policy
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Deferral Policy
+        permissions:
+        - report
       security:
       - BearerAuth: []
     patch:
@@ -7971,6 +8330,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.sla_settings.update_global_policy
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Deferral Policy
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -8240,6 +8603,10 @@ paths:
         description: Profile Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.submitter.unblock_submitter
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Change Request
+        permissions:
+        - create
       security:
       - BearerAuth: []
   /api/v1/submitters/{profile_id}/block:
@@ -8295,6 +8662,10 @@ paths:
         description: Profile Id identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.submitter.block_submitter
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Change Request
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -8349,6 +8720,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.submitter.search_farmer
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Submitter Profile
+        permissions:
+        - report
       security:
       - BearerAuth: []
   /api/v1/submitters/search/details:
@@ -8398,6 +8773,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.submitter.farmer_details
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Submitter Profile
+        permissions:
+        - report
       security:
       - BearerAuth: []
   /api/v1/service-categories:
@@ -8490,6 +8869,10 @@ paths:
         description: Matches the name or code
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.list_service_categories
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Service Category
+        permissions:
+        - report
       security:
       - BearerAuth: []
     post:
@@ -8544,6 +8927,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.create_service_category
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Service Category
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -8607,6 +8994,10 @@ paths:
         description: Category identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.get_service_category
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Service Category
+        permissions:
+        - report
       security:
       - BearerAuth: []
     patch:
@@ -8665,6 +9056,10 @@ paths:
         description: Category identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.update_service_category
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Service Category
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -8728,6 +9123,10 @@ paths:
         description: Category identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.deactivate_service_category
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Service Category
+        permissions:
+        - write
       security:
       - BearerAuth: []
   /api/v1/grievance-types:
@@ -8817,6 +9216,10 @@ paths:
         description: Matches the type name or code
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.list_grievance_types
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Type
+        permissions:
+        - report
       security:
       - BearerAuth: []
     post:
@@ -8864,6 +9267,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.create_grievance_type
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Type
+        permissions:
+        - create
       security:
       - BearerAuth: []
       requestBody:
@@ -8925,6 +9332,10 @@ paths:
         description: Grievance Type identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.get_grievance_type
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Type
+        permissions:
+        - report
       security:
       - BearerAuth: []
     patch:
@@ -8981,6 +9392,10 @@ paths:
         description: Grievance Type identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.update_grievance_type
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Type
+        permissions:
+        - write
       security:
       - BearerAuth: []
       requestBody:
@@ -9042,6 +9457,10 @@ paths:
         description: Grievance Type identifier
       x-legacy-rpc-method: oan_grievance_service.api.v1.taxonomy.deactivate_grievance_type
       x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance Type
+        permissions:
+        - write
       security:
       - BearerAuth: []
   /api/v1/webhooks/ivr/grievances:
@@ -9097,6 +9516,10 @@ paths:
                 $ref: '#/components/schemas/StandardErrorResponse'
       x-legacy-rpc-method: oan_grievance_service.api.v1.webhooks.ivr_grievance
       x-gateway-tier: ivr-webhooks
+      x-required-permissions:
+      - doctype: Grievance
+        permissions:
+        - create
       security:
       - GatewayKeyAuth: []
       requestBody:
@@ -11580,13 +12003,13 @@ components:
           default: null
           nullable: true
         level:
-          enum:
-          - L1
-          - L2
           type: string
         role_level:
           type: string
         assigned:
+          type: integer
+        active_assigned:
+          default: 0
           type: integer
         resolved:
           type: integer
