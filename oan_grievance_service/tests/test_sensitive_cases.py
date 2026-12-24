@@ -605,6 +605,25 @@ class TestSensitiveReassignment(SensitiveFixture):
 		with self.assertRaises(frappe.ValidationError):
 			case.save(ignore_permissions=True)
 
+	def test_reassignment_enforces_type_entry_role_level(self):
+		restricted_type = a_type(self.category, sensitive=0)
+		frappe.db.set_value("Grievance Type", restricted_type, "entry_role_level", "senior_nodal_officer")
+		case = self.an_ordinary_case_with_the_kebele_officer()
+
+		# Explicit reassignment to an officer below entry_role_level is refused.
+		with self.assertRaises(frappe.ValidationError):
+			reassignment.resolve(
+				case,
+				department=self.department,
+				officer=self.kebele_officer,
+				grievance_type=restricted_type,
+			)
+
+		# Auto-pick moves the case up to an officer meeting entry_role_level.
+		changes = reassignment.resolve(case, department=self.department, grievance_type=restricted_type)
+		self.assertEqual(changes["grievance_type"], restricted_type)
+		self.assertEqual(changes["assigned_to"], self.focal_officer)
+
 
 class TestOfficerView(SensitiveFixture):
 	def test_an_officer_sees_the_flags_the_backend_decided(self):

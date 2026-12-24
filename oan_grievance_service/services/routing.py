@@ -353,11 +353,12 @@ def _is_kebele_level_seat(officer) -> bool:
 	)
 
 
-def pick_officer_by_strategy(assignment_doc, grievance=None, sensitive=False):
+def pick_officer_by_strategy(assignment_doc, grievance=None, sensitive=False, min_role_level=None):
 	"""The officer of the desk who takes the case, or None.
 
 	`sensitive` bypasses the Kebele: seats at Kebele level or below are never candidates, so
 	the case goes to the lowest rung seated at Woreda level or above (the focal person).
+	`min_role_level` skips any officer row seated below that role level in the active chain.
 	"""
 	if not assignment_doc.get("officers"):
 		return None
@@ -366,6 +367,8 @@ def pick_officer_by_strategy(assignment_doc, grievance=None, sensitive=False):
 
 	chain = GrievanceRoleLevel.get_chain()
 	chain_codes = {rung.name for rung in chain}
+	order = {rung.name: rung.level_order for rung in chain}
+	min_order = order.get(min_role_level) if min_role_level else None
 
 	candidates = []
 	for o in assignment_doc.officers:
@@ -373,11 +376,13 @@ def pick_officer_by_strategy(assignment_doc, grievance=None, sensitive=False):
 		if getattr(o, "position", None) and not getattr(o, "reports_to", None):
 			o.reports_to = supervisor_of(o.position, getattr(o, "administrative_area", None))
 
+		role_level = getattr(o, "role_level", None)
 		if (
 			user
 			and getattr(o, "active", 1)
-			and (not chain_codes or getattr(o, "role_level", None) in chain_codes)
+			and (not chain_codes or role_level in chain_codes)
 			and not (sensitive and _is_kebele_level_seat(o))
+			and (min_order is None or order.get(role_level, -1) >= min_order)
 		):
 			candidates.append(o)
 
@@ -385,7 +390,6 @@ def pick_officer_by_strategy(assignment_doc, grievance=None, sensitive=False):
 	if not eligible:
 		return None
 
-	order = {rung.name: rung.level_order for rung in chain}
 	rank_of = {o.user: order.get(o.role_level, float("inf")) for o in eligible}
 	active_officers = []
 	for rank in sorted(set(rank_of.values())):
