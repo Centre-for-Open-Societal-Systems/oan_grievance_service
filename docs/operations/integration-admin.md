@@ -2,9 +2,13 @@
 
 The site settings Job creates one Desk user that holds only `Grievance Integration Admin`.
 
-It can edit: `OAN IAM Service`, `OAN Messaging Settings`, `Grievance Settings`, `Grievance Attachment Settings`.
+It can edit: `OAN IAM Service`, `OAN Messaging Settings`, `Grievance Settings`, `Grievance Attachment Settings`, `Email Account` (read, write, create).
 
-It can only read: endpoint URLs, the attachment bucket and storage switch, and the IAM fields that decide trusted tokens and roles (`application`, `client_id`, `provider_id`, `default_roles`). The guest access settings stay with System Manager. It cannot create or delete those records, and has no access to `Email Account`.
+It can only read: endpoint URLs, the attachment bucket and storage switch, and the IAM fields that decide trusted tokens and roles (`application`, `client_id`, `provider_id`, `default_roles`). The guest access settings stay with System Manager. It cannot create or delete those records.
+
+The role also reads, writes and creates `Email Account`, to set up outgoing and incoming mail. No field of it is
+locked, so whoever holds the role can point mail at another server and receive the password reset links sent
+through it. Give it only to a trusted, named person.
 
 |          |                                                                       |
 | -------- | --------------------------------------------------------------------- |
