@@ -398,10 +398,17 @@ def resolve(grievance, department=None, officer=None, actor=None, category=None,
 				chosen_officer, chosen_desk = current_officer, kept[0]
 
 		if not chosen_officer:
-			desk_doc = frappe.get_doc("Grievance RBAC Assignment", chosen_desk.get("name"))
-			chosen_officer = pick_officer_by_strategy(
-				desk_doc, grievance, sensitive=sensitive, min_role_level=entry_role_level
-			)
+			# The nearest desk may seat nobody who qualifies while a wider one does.
+			for desk in candidate_desks:
+				if desk.get("grievance_type_scope") not in (None, "", chosen_type):
+					continue
+				desk_doc = frappe.get_doc("Grievance RBAC Assignment", desk.get("name"))
+				chosen_officer = pick_officer_by_strategy(
+					desk_doc, grievance, sensitive=sensitive, min_role_level=entry_role_level
+				)
+				if chosen_officer:
+					chosen_desk = desk
+					break
 			if not chosen_officer:
 				frappe.throw(_("No active officer; name one."), frappe.ValidationError, title=_("No Officer"))
 
@@ -448,18 +455,15 @@ def validate(grievance, request):
 			title=_("Invalid Officer"),
 		)
 
-	if not is_unrestricted(request.requested_by) and proposed_officer:
-		desks = officer_desks(grievance, proposed_dept, proposed_officer)
-		accepting = [
-			d
-			for d in desks
-			if (not d.get("category_scope") or d.get("category_scope") == proposed_cat)
-			and (not d.get("grievance_type_scope") or d.get("grievance_type_scope") == proposed_type)
-		]
-		if not accepting:
-			frappe.throw(_("Invalid Officer"), frappe.ValidationError, title=_("Invalid Officer"))
-	else:
-		accepting = officer_desks(grievance, proposed_dept, proposed_officer) if proposed_officer else []
+	desks = officer_desks(grievance, proposed_dept, proposed_officer) if proposed_officer else []
+	accepting = [
+		d
+		for d in desks
+		if (not d.get("category_scope") or d.get("category_scope") == proposed_cat)
+		and (not d.get("grievance_type_scope") or d.get("grievance_type_scope") == proposed_type)
+	]
+	if proposed_officer and not accepting and not is_unrestricted(request.requested_by):
+		frappe.throw(_("Invalid Officer"), frappe.ValidationError, title=_("Invalid Officer"))
 
 	if proposed_officer and proposed_type:
 		from oan_grievance_service.permissions import is_kebele_level_officer
