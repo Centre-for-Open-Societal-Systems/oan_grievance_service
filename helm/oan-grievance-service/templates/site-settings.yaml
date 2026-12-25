@@ -1,7 +1,8 @@
-{{- if or .Values.iamServices .Values.farmerRegistry .Values.daRegistry .Values.mdsGeography .Values.guestAccess .Values.attachmentStorageSecret }}
+{{- if or .Values.iamServices .Values.farmerRegistry .Values.daRegistry .Values.mdsGeography .Values.guestAccess .Values.attachmentStorageSecret .Values.integrationAdmin }}
 {{- /*
 Writes iamServices (`OAN IAM Service` rows), and farmerRegistry, daRegistry, mdsGeography and guestAccess (fields of `Grievance Settings`) into the DB of the site on every install and upgrade, the
 way the OpenG2P IAM seeds its login_providers table from its values. Nothing goes into site_config.json.
+It then creates the integration admin user (values integrationAdmin).
 
 The Secret holds the rows after tpl, so hosts follow global.baseDomain. The Job waits until create-site
 has installed oan_grievance_service, then runs oan_grievance_service.setup.site_settings.sync. The
@@ -10,7 +11,9 @@ exists only once that migrate is done.
 
 The Job reuses the image, service account, security context and sites volume of the frappe subchart.
 */ -}}
+{{- if .Values.iamServices }}
 {{- $_ := required "global.baseDomain is required: iamServices builds its hosts from it" .Values.global.baseDomain }}
+{{- end }}
 {{- $frappe := dict "Values" .Values.frappe "Release" .Release "Chart" (dict "Name" "frappe") }}
 {{- $fullname := include "frappe.fullname" $frappe }}
 {{- $job := .Values.siteSettingsJob }}
@@ -70,6 +73,7 @@ spec:
                bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_mds_geography &&
                bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_guest_access &&
                bench --site "$SITE_NAME" execute oan_grievance_service.setup.site_settings.sync_attachment_settings &&
+               bench --site "$SITE_NAME" execute oan_grievance_service.setup.integration_admin.sync &&
                bench --site "$SITE_NAME" enable-scheduler; then
               exit 0
             fi
@@ -79,6 +83,16 @@ spec:
         env:
         - name: SITE_NAME
           value: {{ required "frappe.jobs.createSite.siteName is required" .Values.frappe.jobs.createSite.siteName | quote }}
+        - name: OAN_INTEGRATION_ADMIN_USERNAME
+          value: {{ .Values.integrationAdmin.username | quote }}
+        - name: OAN_INTEGRATION_ADMIN_EMAIL
+          value: {{ .Values.integrationAdmin.email | quote }}
+        - name: OAN_INTEGRATION_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.integrationAdmin.existingSecret | default (printf "%s-integration-admin" .Release.Name) }}
+              key: password
+              optional: true
         - name: OAN_IAM_SERVICES
           valueFrom:
             secretKeyRef:

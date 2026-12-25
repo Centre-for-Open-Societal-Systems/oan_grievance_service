@@ -17,6 +17,7 @@ from oan_grievance_service.grievance_sla.doctype.grievance_deferral_policy.griev
 from oan_grievance_service.services import classification, ticket_number
 from oan_grievance_service.services import constants as C
 from oan_grievance_service.services.notifications import PLACEHOLDER_EXPRESSIONS
+from oan_grievance_service.setup.integration_admin import ensure_role as ensure_integration_admin_role
 from oan_grievance_service.setup.service_users import ensure_ivr_service_user
 
 # The three capability roles. The former L1 / L2 / Department Head roles were rungs of a
@@ -659,11 +660,13 @@ def after_install():
 	seed_state_timers()
 	seed_notification_permissions()
 	ensure_ivr_service_user()
+	ensure_integration_admin_role()
 
 
 def after_migrate():
 	seed_all()
 	ensure_ivr_service_user()
+	ensure_integration_admin_role()
 
 
 def seed_all():
