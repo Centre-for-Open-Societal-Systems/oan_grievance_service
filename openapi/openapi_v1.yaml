@@ -12978,6 +12978,14 @@ components:
           - type: string
           default: 0
           description: Send 1 after being told a similar grievance exists, to file this one anyway
+        skip_duplicate_check:
+          anyOf:
+          - type: boolean
+          - type: integer
+          - type: string
+          default: 0
+          description: Send 1 (or true) to skip duplicate detection for this filing (both the pre-submit
+            prompt and background officer flagging); routing still runs
         files:
           type: array
           items: *id001
