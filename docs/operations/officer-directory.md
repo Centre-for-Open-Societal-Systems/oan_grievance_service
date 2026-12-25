@@ -20,17 +20,22 @@ listed. Give the role in Keycloak first; nothing here writes to Keycloak.
 
 ## Setup
 
-Without this, the search returns `keycloak_error` with the accounts already in Grievance.
+The service signs in with this app's own Keycloak client (`grievance-service`, the login options'
+`application`) and its existing secret. Without the setup the search returns `keycloak_error` with the
+accounts already in Grievance. Change only what is listed: never regenerate the secret, and do not
+replace the client's other settings.
 
-1. The login option needs `admin_client_id` and `admin_client_secret` (`OAN IAM Service`). Set them
-   with `oan_auth_service`'s `POST /api/v1/admin/credentials` for the realm and application.
-2. That client needs a service account with the `realm-management` roles `view-users` and
-   `view-clients`. The same credentials are used to mirror role create and delete into Keycloak, which
-   needs `manage-clients`: once an admin client is set, the caller's own token is no longer used for
-   that.
-3. The same service account needs a role on the registry's staff API that may read the Staff
-   register (for example `da-registry-staff-portal: Data Supervisor`).
+1. On the client, turn service accounts on if they are off.
+2. Give its service account, if missing: `realm-management` `view-users` and `view-clients`, and a
+   role on the registry's staff API that may read the Staff register (for example
+   `da-registry-staff-portal` `Data Supervisor`). If the client has Full Scope Allowed off, add those
+   roles to its scope too.
+3. Put the client's secret in the Secret `oan-grievance-keycloak-client` (key `client_secret`) in the
+   release namespace and restart the web pods.
 4. `Grievance Settings.da_registry_url` must point at the registry (the chart writes it).
+
+Do not store the secret with `POST /api/v1/admin/credentials` unless the service account may also
+`manage-clients`: role create and delete are then mirrored with it instead of the caller's token.
 
 ## Field mapping
 

@@ -3,9 +3,10 @@
 
 """Finding a person in Keycloak and in the Staff register, to add them as an officer.
 
-Both are read with the service account of a login option (`OAN IAM Service.admin_client_id` and
-`admin_client_secret`), not with the caller's token: an officer admin need not hold Keycloak or
-registry roles. That account needs:
+Both are read with the service account of this app's Keycloak client (the login options'
+`application`), not with the caller's token: an officer admin need not hold Keycloak or registry
+roles. Its secret is the client's own, from $OAN_KEYCLOAK_CLIENT_SECRET, else from a login option's
+`admin_client_id` and `admin_client_secret`. That account needs:
 
 - `realm-management`: `view-users` and `view-clients`. Nothing is written to Keycloak: only people
   who already hold the officer role on this app's client are offered, as sign-in sets a User's roles to
@@ -16,6 +17,7 @@ Nothing here returns a token or a secret.
 """
 
 import logging
+import os
 import re
 
 import frappe
@@ -31,6 +33,7 @@ from oan_grievance_service.services import da_profile
 from oan_grievance_service.services import officer as officer_service
 
 # The Staff register of the registry that also holds the DA register (da-registry, meta_data/zz-staff).
+CLIENT_SECRET_ENV = "OAN_KEYCLOAK_CLIENT_SECRET"
 STAFF_REGISTER_ID = "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10"
 TIMEOUT_SECONDS = 10
 SEARCH_LIMIT = 20
@@ -48,22 +51,33 @@ class DirectoryError(frappe.ValidationError):
 	error_code = "KEYCLOAK_UNAVAILABLE"
 
 
+def _credentials() -> tuple[frappe._dict, str, str]:
+	"""(login option, client id, secret) to sign in to Keycloak with.
+
+	The env secret wins: a secret stored on the login option also becomes what role changes are
+	mirrored with (oan_auth_service), which needs `manage-clients`.
+	"""
+	from_env = os.environ.get(CLIENT_SECRET_ENV)
+	for service in auth_settings.iam_services():
+		if not (service.application and "/realms/" in (service.issuer or "")):
+			continue
+		if from_env:
+			return service, service.application, from_env
+		if not service.admin_client_id:
+			continue
+		secret = get_decrypted_password(
+			"OAN IAM Service", service.key, "admin_client_secret", raise_exception=False
+		)
+		if secret:
+			return service, service.admin_client_id, secret
+	raise DirectoryError(_("Keycloak search is not set up: this app's client secret is missing."))
+
+
 class _Keycloak:
 	"""The admin API of one login option's realm, signed in with its service account."""
 
 	def __init__(self):
-		for service in auth_settings.iam_services():
-			if not (service.application and service.admin_client_id and "/realms/" in (service.issuer or "")):
-				continue
-			secret = get_decrypted_password(
-				"OAN IAM Service", service.key, "admin_client_secret", raise_exception=False
-			)
-			if secret:
-				break
-		else:
-			raise DirectoryError(
-				_("Keycloak search is not set up: no login option has an admin client and secret.")
-			)
+		service, client_id, secret = _credentials()
 		self.issuer = service.issuer.rstrip("/")
 		base, realm = self.issuer.split("/realms/", 1)
 		if not iam_tokens.is_secure_url(base):
@@ -77,7 +91,7 @@ class _Keycloak:
 			f"{self.issuer}/protocol/openid-connect/token",
 			data={
 				"grant_type": "client_credentials",
-				"client_id": service.admin_client_id,
+				"client_id": client_id,
 				"client_secret": secret,
 			},
 		).json()["access_token"]
