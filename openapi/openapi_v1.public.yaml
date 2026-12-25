@@ -1696,7 +1696,7 @@ paths:
         \ are the assignees that case can be reassigned to: only\nofficers whose region covers the case's\
         \ administrative area (the case's own area wins over\n`administrative_area`), in the case's category\
         \ unless another is named, and never the\ncategory admin (the top rung), who is not an assignee\
-        \ for a reassignment."
+        \ for a reassignment. A caller on a rung\nis offered nobody above the next staffed rung up."
       operationId: get_api_v1_grievances_options
       responses:
         '200':

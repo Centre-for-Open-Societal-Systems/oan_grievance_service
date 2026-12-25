@@ -353,12 +353,15 @@ def _is_kebele_level_seat(officer) -> bool:
 	)
 
 
-def pick_officer_by_strategy(assignment_doc, grievance=None, sensitive=False, min_role_level=None):
+def pick_officer_by_strategy(
+	assignment_doc, grievance=None, sensitive=False, min_role_level=None, exclude_role_levels=()
+):
 	"""The officer of the desk who takes the case, or None.
 
 	`sensitive` bypasses the Kebele: seats at Kebele level or below are never candidates, so
 	the case goes to the lowest rung seated at Woreda level or above (the focal person).
-	`min_role_level` skips any officer row seated below that role level in the active chain.
+	`min_role_level` skips any officer row seated below that role level in the active chain,
+	and `exclude_role_levels` any row on one of those levels.
 	"""
 	if not assignment_doc.get("officers"):
 		return None
@@ -381,6 +384,7 @@ def pick_officer_by_strategy(assignment_doc, grievance=None, sensitive=False, mi
 			user
 			and getattr(o, "active", 1)
 			and (not chain_codes or role_level in chain_codes)
+			and role_level not in exclude_role_levels
 			and not (sensitive and _is_kebele_level_seat(o))
 			and (min_order is None or order.get(role_level, -1) >= min_order)
 		):
