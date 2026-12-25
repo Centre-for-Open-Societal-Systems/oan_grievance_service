@@ -17,7 +17,6 @@
   "active",
   "on_leave",
   "col_officer",
-  "max_open_cases",
   "last_assigned_at"
  ],
  "fields": [
@@ -113,16 +112,6 @@
    "fieldtype": "Column Break"
   },
   {
-   "default": "0",
-   "description": "0 = unlimited capacity",
-   "fieldname": "max_open_cases",
-   "fieldtype": "Int",
-   "hidden": 1,
-   "in_list_view": 0,
-   "label": "Max Open Cases",
-   "read_only": 1
-  },
-  {
    "description": "Rotation cursor timestamp for round-robin assignment",
    "fieldname": "last_assigned_at",
    "fieldtype": "Datetime",
@@ -136,7 +125,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-21 12:00:00.000000",
+ "modified": "2026-12-25 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Access Control",
  "name": "Grievance RBAC Assignment Officer",

@@ -12,6 +12,8 @@
   "col_post",
   "designation",
   "reports_to_position",
+  "registry_designation",
+  "specialisation",
   "active"
  ],
  "fields": [
@@ -52,12 +54,24 @@
    "fieldtype": "Check",
    "in_list_view": 1,
    "label": "Active"
+  },
+  {
+   "description": "Designation code in the registry. Blank: the registry never places anyone here.",
+   "fieldname": "registry_designation",
+   "fieldtype": "Data",
+   "label": "Registry Designation Code"
+  },
+  {
+   "description": "Specialisation code in the registry. Blank matches any.",
+   "fieldname": "specialisation",
+   "fieldtype": "Data",
+   "label": "Registry Specialisation Code"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-21 12:00:00.000000",
+ "modified": "2026-12-25 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Access Control",
  "name": "Grievance Officer Position",

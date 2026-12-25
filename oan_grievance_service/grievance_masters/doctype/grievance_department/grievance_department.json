@@ -8,7 +8,8 @@
  "engine": "InnoDB",
  "field_order": [
   "dept_name",
-  "short_name"
+  "short_name",
+  "registry_codes"
  ],
  "fields": [
   {
@@ -25,12 +26,18 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Short Name / Acronym"
+  },
+  {
+   "description": "Registry department codes that belong to this department, one per line.",
+   "fieldname": "registry_codes",
+   "fieldtype": "Small Text",
+   "label": "Registry Department Codes"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-07 10:00:08.000000",
+ "modified": "2026-12-25 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Masters",
  "name": "Grievance Department",

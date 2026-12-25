@@ -10,7 +10,7 @@
  "issingle": 1,
  "track_changes": 1,
  "links": [],
- "modified": "2026-12-15 16:00:00.000000",
+ "modified": "2026-12-25 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Management",
  "name": "Grievance Settings",
@@ -96,6 +96,8 @@
   "sec_da_registry",
   "da_registry_url",
   "da_register_id",
+  "staff_register_id",
+  "auto_onboard_from_registry",
   "sec_identity",
   "national_id_pattern",
   "national_id_format_hint",
@@ -232,6 +234,20 @@
    "fieldname": "da_register_id",
    "fieldtype": "Data",
    "label": "DA Register ID"
+  },
+  {
+   "default": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10",
+   "description": "The Staff register of the same registry.",
+   "fieldname": "staff_register_id",
+   "fieldtype": "Data",
+   "label": "Staff Register ID"
+  },
+  {
+   "default": "0",
+   "description": "At sign-in, seat a new Grievance Officer on the desks that list their registry designation. Being in a register alone never adds anyone.",
+   "fieldname": "auto_onboard_from_registry",
+   "fieldtype": "Check",
+   "label": "Onboard Officers from the Registry"
   },
   {
    "fieldname": "sec_identity",

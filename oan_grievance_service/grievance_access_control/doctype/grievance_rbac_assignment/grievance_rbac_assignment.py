@@ -93,6 +93,17 @@ class GrievanceRBACAssignment(Document):
 		from oan_grievance_service.grievance_access_control.positions import clear_position_cache
 
 		clear_position_cache()
+		# Seating officers saves the desk too, so only a change to what maps them counts.
+		before = self.get_doc_before_save()
+		if (
+			not before
+			or {row.position for row in before.positions} != {row.position for row in self.positions}
+			or before.active != self.active
+			or before.department_scope != self.department_scope
+		):
+			from oan_grievance_service.services.registry_onboarding import recheck_everyone
+
+			recheck_everyone()
 
 	def validate(self):
 		# Type- and provider-scoped desks predate these rules and are left alone.
@@ -316,7 +327,6 @@ def active_scopes(user=None):
 			p.service_provider_scope,
 			c.role_level,
 			c.is_primary,
-			c.max_open_cases,
 		],
 		order_by=None,
 		include_reviewers=True,

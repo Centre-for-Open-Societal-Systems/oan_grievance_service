@@ -32,6 +32,13 @@ class GrievanceOfficerPosition(Document):
 
 		clear_position_cache()
 		self.sync_desk_rows()
+		if any(
+			self.has_value_changed(field)
+			for field in ("registry_designation", "specialisation", "position_title", "active")
+		):
+			from oan_grievance_service.services.registry_onboarding import recheck_everyone
+
+			recheck_everyone()
 
 	def sync_desk_rows(self):
 		"""Keep desk membership child rows synchronized when position facts change."""

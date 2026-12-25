@@ -23,7 +23,8 @@
   "col_validity",
   "assigned_by",
   "sec_officers",
-  "officers"
+  "officers",
+  "positions"
  ],
  "fields": [
   {
@@ -137,12 +138,19 @@
    "label": "Officers",
    "options": "Grievance RBAC Assignment Officer",
    "reqd": 0
+  },
+  {
+   "description": "Positions working this desk. The registry places their officers here.",
+   "fieldname": "positions",
+   "fieldtype": "Table",
+   "label": "Positions",
+   "options": "Grievance Desk Position"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-07 10:00:14.000000",
+ "modified": "2026-12-25 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Access Control",
  "name": "Grievance RBAC Assignment",
