@@ -91,6 +91,12 @@ def existing_under_another_name(doctype, row):
 				"Grievance Type", {"service_category": service_category, "type_name": type_name}
 			)
 
+	elif doctype == "Grievance Administrative Area":
+		# `code` is unique, and the MDS geography sync names areas differently from the seed.
+		code = row.get("code")
+		if code and frappe.db.exists(doctype, {"code": code}):
+			return frappe.db.get_value(doctype, {"code": code})
+
 	elif doctype == "Grievance SLA Rule":
 		# A category has one base rule (no type, area or window), whatever it is named: the
 		# app's install or the STG-514 patch may have made it before the seed is loaded.
