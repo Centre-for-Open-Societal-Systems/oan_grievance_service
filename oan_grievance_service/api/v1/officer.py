@@ -164,7 +164,7 @@ class CreateOfficer(Body):
 	)
 	keycloak_id: NonBlank | None = Field(
 		None,
-		description="The Keycloak user picked from GET /officers/directory. Their login is created if "
+		description="The Keycloak user picked from GET /officers/candidates. Their login is created if "
 		+ "missing, its email is used instead of `email`, and they are given the officer role in Keycloak",
 	)
 
@@ -258,25 +258,50 @@ class OfficerFilters(Body):
 		return self
 
 
+class PrefillArea(BaseModel):
+	id: str
+	name: str
+	path_code: str
+
+
+class OfficerPrefill(BaseModel):
+	phone: str
+	designation: str | None = None
+	department: str | None = None
+	areas: dict[str, PrefillArea]
+	reports_to: str | None = None
+	unmatched: dict[str, str]
+
+
 class OfficerCandidate(BaseModel):
 	name: str
 	full_name: str
 	email: str
 	phone: str | None = None
 	delegated: bool
+	source: Literal["keycloak", "grievance"] | None = None
+	keycloak_id: str | None = None
+	officer_role: Role | None = None
+	registry_status: Literal["found", "not_found", "unavailable"] | None = None
+	prefill: OfficerPrefill | None = None
 
 
 class OfficerCandidateData(BaseModel):
 	candidates: list[OfficerCandidate]
+	keycloak_error: str | None = None
 
 
 class CandidatesQuery(Body):
 	role: Role = "Officer"
 	q: str | None = None
 	limit: int = Field(default=50, ge=1, le=200)
+	include_keycloak: bool = Field(False, description="Also search Keycloak for q (2 characters or more)")
+	keycloak_id: str | None = Field(
+		None, description="Return this Keycloak user only, with their Staff register prefill"
+	)
 
 	_role = field_validator("role", mode="before")(role_or_default)
-	_q = field_validator("q", mode="before")(blank_to_none)
+	_blank = field_validator("q", "keycloak_id", mode="before")(blank_to_none)
 
 
 class StatusCountsQuery(OfficerFilters):
@@ -361,102 +386,35 @@ def list_officers(
 	description="Enabled logins that hold the Officer (or, for role Reviewer, the Review Officer) "
 	+ "role but are on no desk, so hold no position yet. Place one with POST /api/v1/officers. An "
 	+ "identity-provider login shows up here once the provider has granted the role. q matches "
-	+ "name or email. System Manager and Administrator accounts are never listed.",
+	+ "name or email. System Manager and Administrator accounts are never listed. "
+	+ "With include_keycloak, enabled Keycloak users matching q (username, name or email, up to 20) "
+	+ "come first; officer_role is set for one who is already an officer or reviewer, and "
+	+ "keycloak_error says why Keycloak could not be searched. With keycloak_id, only that user is "
+	+ "returned, with registry_status and prefill: designation, department, area per level, "
+	+ "reports_to and phone from the Staff register.",
 	tags=["Administration"],
 	response_model=OfficerCandidateData,
 )
-def officer_candidates(role: str = "Officer", q: str | None = None, limit: int | str = 50, **kwargs):
-	"""Return the holders of the officer role who are on no desk."""
-	return success_response(
-		data={"candidates": service.list_candidates(role=role, q=q, limit=int(limit))},
-		message=_("Officer candidates retrieved"),
-	)
-
-
-class DirectoryQuery(Body):
-	q: NonBlank = Field(min_length=2, max_length=100)
-
-
-class DirectoryUserRef(Body):
-	keycloak_id: NonBlank
-
-
-class DirectoryUser(BaseModel):
-	keycloak_id: str
-	username: str
-	full_name: str
-	email: str
-	phone: str
-	officer_role: Role | None = None
-
-
-class DirectoryData(BaseModel):
-	users: list[DirectoryUser]
-
-
-class PrefillArea(BaseModel):
-	id: str
-	name: str
-	path_code: str
-
-
-class OfficerPrefill(BaseModel):
-	full_name: str
-	phone: str
-	designation: str | None = None
-	department: str | None = None
-	areas: dict[str, PrefillArea]
-	reports_to: str | None = None
-	unmatched: dict[str, str]
-
-
-class DirectoryPrefillData(BaseModel):
-	user: DirectoryUser
-	registry_status: Literal["found", "not_found", "unavailable"]
-	prefill: OfficerPrefill | None = None
-
-
-# Registered before `/<officer>` so the dynamic route never captures "directory".
-@route("/directory", methods=("GET",), summary="Search Keycloak users", tier="officer-core")
-@handle_api_errors
-@require_permission("Grievance RBAC Assignment", "write")
-@validate_request(DirectoryQuery)
-@api_doc(
-	summary="Search Keycloak users",
-	description="Enabled Keycloak users whose username, name or email matches q (at least 2 "
-	+ "characters), up to 20, read with the service account. officer_role is set for someone who is "
-	+ "already an officer or reviewer. Answers 502 when Keycloak is not set up or cannot be reached.",
-	tags=["Administration"],
-	response_model=DirectoryData,
-)
-def search_directory(q: str, **kwargs):
-	"""Return the Keycloak users matching q."""
-	check_rate_limit(f"rl:officer_directory:{frappe.session.user}", limit=60, seconds=60)
-	return success_response(data={"users": staff_directory.search(q)}, message=_("Users retrieved"))
-
-
-@route(
-	"/directory/<keycloak_id>",
-	methods=("GET",),
-	summary="Get the officer prefill of a Keycloak user",
-	tier="officer-core",
-)
-@handle_api_errors
-@require_permission("Grievance RBAC Assignment", "write")
-@validate_request(DirectoryUserRef)
-@api_doc(
-	summary="Get the officer prefill of a Keycloak user",
-	description="What the Staff register holds about the person, mapped to grievance values: "
-	+ "designation, department, area per level, reports_to and phone. registry_status is not_found "
-	+ "when they are not in the register and unavailable when it cannot be read; prefill is then null. "
-	+ "Values the register has but this service cannot match are listed by name in prefill.unmatched.",
-	tags=["Administration"],
-	response_model=DirectoryPrefillData,
-)
-def directory_prefill(keycloak_id: str, **kwargs):
-	"""Return one Keycloak user with their Staff register prefill."""
-	check_rate_limit(f"rl:officer_directory_prefill:{frappe.session.user}", limit=60, seconds=60)
-	return success_response(data=staff_directory.prefill(keycloak_id), message=_("Prefill retrieved"))
+def officer_candidates(
+	role: str = "Officer",
+	q: str | None = None,
+	limit: int | str = 50,
+	include_keycloak: bool = False,
+	keycloak_id: str | None = None,
+	**kwargs,
+):
+	"""Return the accounts that can be made officers."""
+	if include_keycloak or keycloak_id:
+		check_rate_limit(f"rl:officer_directory:{frappe.session.user}", limit=60, seconds=60)
+	if keycloak_id:
+		data = {"candidates": [staff_directory.candidate(keycloak_id)]}
+	else:
+		data = {"candidates": service.list_candidates(role=role, q=q, limit=int(limit))}
+		if include_keycloak and q and len(q) >= 2:
+			data["candidates"], data["keycloak_error"] = staff_directory.add_keycloak_users(
+				data["candidates"], q
+			)
+	return success_response(data=data, message=_("Officer candidates retrieved"))
 
 
 # Registered before `/<officer>` so the dynamic route never captures "status-counts".

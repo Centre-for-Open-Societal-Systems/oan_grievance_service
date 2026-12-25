@@ -556,8 +556,6 @@ services:
     - /v1/officers
     - /v1/officers/:officer
     - /v1/officers/candidates
-    - /v1/officers/directory
-    - /v1/officers/directory/:keycloak_id
     - /v1/officers/statistics
     - /v1/officers/status-counts
     - /v1/orgs

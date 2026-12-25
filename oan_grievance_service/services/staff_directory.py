@@ -176,16 +176,52 @@ def search(q: str) -> list[dict]:
 	return [_summary(user, keycloak.login_option.key) for user in users or []]
 
 
-def prefill(keycloak_id: str) -> dict:
-	"""The person in Keycloak and what the Staff register holds about them, as grievance values.
+def add_keycloak_users(candidates: list[dict], q: str) -> tuple[list[dict], str | None]:
+	"""`candidates` plus the Keycloak users matching `q`, and why Keycloak could not be asked, if so.
 
-	`registry_status` is `found`, `not_found` or `unavailable`; only `found` carries a prefill. A value
+	Keycloak users come first. A candidate with the same email is that person: one entry, keeping the
+	account's own values.
+	"""
+	try:
+		users = search(q)
+	except DirectoryError as e:
+		return [{**c, "source": "grievance"} for c in candidates], str(e)
+	by_email = {c["email"].lower(): c for c in candidates}
+	entries = []
+	for user in users:
+		known = by_email.pop(user["email"], None) if user["email"] else None
+		entries.append(_entry(user, known))
+	return entries + [{**c, "source": "grievance"} for c in by_email.values()], None
+
+
+def _entry(user: dict, known: dict | None = None) -> dict:
+	"""A Keycloak user in the shape of an officer candidate. Without a local account, `name` is the Keycloak id."""
+	entry = known or {
+		"name": user["keycloak_id"],
+		"full_name": user["full_name"],
+		"email": user["email"],
+		"phone": None,
+		"delegated": True,
+	}
+	return {
+		**entry,
+		"phone": entry["phone"] or user["phone"],
+		"source": "keycloak",
+		"keycloak_id": user["keycloak_id"],
+		"officer_role": user["officer_role"],
+	}
+
+
+def candidate(keycloak_id: str) -> dict:
+	"""One Keycloak user as a candidate, with what the Staff register holds about them.
+
+	`registry_status` is `found`, `not_found` or `unavailable`; only `found` carries a `prefill`. A value
 	the register has but this service cannot match is returned by name under `unmatched`.
 	"""
 	keycloak = _Keycloak()
 	user = keycloak.user(keycloak_id)
 	result = {
-		"user": _summary(user, keycloak.login_option.key),
+		**_entry(_summary(user, keycloak.login_option.key)),
 		"registry_status": "unavailable",
 		"prefill": None,
 	}
@@ -333,7 +369,6 @@ def _to_grievance(session, conf, keycloak: _Keycloak, record: dict) -> dict:
 			unmatched["reports_to"] = profile.reports_to
 
 	return {
-		"full_name": profile.full_name,
 		"phone": profile.phone,
 		"designation": designation,
 		"department": department,

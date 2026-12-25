@@ -3,17 +3,17 @@
 The Add Officer form searches Keycloak and fills itself in from the Staff register of the registry.
 Code: `oan_grievance_service/services/staff_directory.py`.
 
-| Endpoint                                       | Returns                                                                       |
-| ---------------------------------------------- | ----------------------------------------------------------------------------- |
-| `GET /api/v1/officers/directory?q=`            | Keycloak users matching name, email or username                               |
-| `GET /api/v1/officers/directory/<keycloak_id>` | That person's Staff register values as grievance values                       |
-| `POST /api/v1/officers` with `keycloak_id`     | Creates the login if missing, places the officer, grants the role in Keycloak |
+| Endpoint                                                   | Returns                                                                       |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `GET /api/v1/officers/candidates?q=&include_keycloak=true` | Grievance accounts and Keycloak users matching name, email or username        |
+| `GET /api/v1/officers/candidates?keycloak_id=`             | That Keycloak user with their Staff register values as grievance values       |
+| `POST /api/v1/officers` with `keycloak_id`                 | Creates the login if missing, places the officer, grants the role in Keycloak |
 
-All three need the permission that adding an officer needs.
+All need the permission that adding an officer needs.
 
 ## Setup
 
-Without this, the search answers 502 and the form still works for accounts already in Grievance.
+Without this, the search returns `keycloak_error` with the accounts already in Grievance.
 
 1. The login option needs `admin_client_id` and `admin_client_secret` (`OAN IAM Service`). Set them
    with `oan_auth_service`'s `POST /api/v1/admin/credentials` for the realm and application.
