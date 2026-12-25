@@ -108,7 +108,7 @@ def _matching_rows(profile: da_profile.Profile, principal: dict) -> list:
 		and (not row.specialisation or row.specialisation == profile.specialisation)
 	]
 	named = lambda row: bool(row.registry_department) + bool(row.specialisation)  # noqa: E731
-	most = max(map(named, rows), default=0)
+	most = max((named(row) for row in rows), default=0)
 	rows = [row for row in rows if named(row) == most]
 
 	roles = {role for held in (principal.get("client_roles") or {}).values() for role in held or []}
