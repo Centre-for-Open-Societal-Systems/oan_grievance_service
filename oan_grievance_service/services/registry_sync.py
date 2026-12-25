@@ -5,7 +5,7 @@
 
 The job starts from the people holding the Grievance Officer role, directly or through a group:
 being in a register alone does not make someone an officer. It seats those with no desk row,
-moves those whose record was approved since the last run, and switches off the From Registry
+moves those whose record was approved since the last run, and switches off the desk
 rows of those whose account is disabled or who lost the role.
 
 A scheduled job has no user token, so it uses its own client (`registry_sync_client_id` and
@@ -155,14 +155,12 @@ def sync() -> None:
 
 	changed = _changed(keycloak, conf, frappe.db.get_global(SINCE_KEY))
 	rows = {}
-	for row in frappe.get_all(registry_onboarding.ROW, fields=["user", "active", "from_registry"]):
+	for row in frappe.get_all(registry_onboarding.ROW, fields=["user", "active"]):
 		rows.setdefault(row.user, []).append(row)
 
 	clean = True
 	for user, (username, account) in holders.items():
 		mine = rows.get(user, [])
-		if any(not row.from_registry for row in mine):
-			continue
 		updated = changed is None or username in changed
 		if not account.get("enabled"):
 			if any(row.active for row in mine):
@@ -173,13 +171,12 @@ def sync() -> None:
 		elif updated or not any(row.active for row in mine):
 			clean &= _one(username, _seat, keycloak, service, conf, account, username, user)
 
-	# Seated from the registry but no longer listed: the role may have been taken away.
-	gone = [
-		u for u, mine in rows.items() if u not in holders and any(r.from_registry and r.active for r in mine)
-	]
+	# Seated but no longer listed: the role may have been taken away.
+	gone = [u for u, mine in rows.items() if u and u not in holders and any(row.active for row in mine)]
 	for user in gone:
-		username = frappe.db.get_value("User", user, "username") or ""
-		clean &= _one(username, _check_gone, keycloak, service, username, user)
+		username = str(frappe.db.get_value("User", user, "username") or "").upper()
+		if username.startswith((da_profile.STAFF_ID_PREFIX, "DA-")):
+			clean &= _one(username, _check_gone, keycloak, service, username, user)
 
 	if clean:
 		frappe.db.set_global(SINCE_KEY, started)

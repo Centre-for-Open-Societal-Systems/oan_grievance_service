@@ -7,12 +7,11 @@ Being in a register is not enough. All of these must hold:
 
 - Grievance Settings has "Onboard Officers from the Registry" on,
 - their sign-in grants the Grievance Officer role,
-- an active desk lists their designation under "Registry Designations",
-- no desk row of theirs was added by hand.
+- an active desk lists their designation under "Registry Designations".
 
-Rows added here are marked "From Registry" and follow the record from then on (registry_sync).
-An admin unticks the mark to manage a row by hand. The registry says who the person is and
-where they work; the desk says what they handle.
+A registry officer's desk rows follow their record (registry_sync): a row added by hand for
+them is switched off again. The registry says who the person is and where they work; the desk
+says what they handle.
 """
 
 import frappe
@@ -56,28 +55,17 @@ def onboard_on_login(user: str, principal: dict, login_option: str) -> bool:
 
 
 def seat(user: str, profile: da_profile.Profile, principal: dict) -> bool:
-	"""Make the user's From Registry rows match their record. Shared with registry_sync.
+	"""Make the user's desk rows match their record. Shared with registry_sync.
 
-	Returns whether a row changed. Rows added by hand mean an admin manages this officer.
+	Returns whether a row changed.
 	"""
-	rows = _rows(user)
-	if any(not row.from_registry for row in rows):
-		return False
 	wanted = _wanted(user, profile, principal)
-	return wanted is not None and _apply(user, rows, wanted)
+	return wanted is not None and _apply(user, wanted)
 
 
 def unseat(user: str) -> bool:
-	"""Switch off the user's From Registry rows: their account or role is gone."""
-	return _apply(user, [row for row in _rows(user) if row.from_registry], {})
-
-
-def _rows(user: str) -> list:
-	return frappe.get_all(
-		ROW,
-		filters={"user": user, "parenttype": DESK},
-		fields=["name", "parent", "position", "administrative_area", "active", "from_registry"],
-	)
+	"""Switch off the user's desk rows: their account or role is gone."""
+	return _apply(user, {})
 
 
 def _wanted(user: str, profile: da_profile.Profile, principal: dict) -> dict | None:
@@ -107,9 +95,16 @@ def _wanted(user: str, profile: da_profile.Profile, principal: dict) -> dict | N
 	return {row.parent: (matches[0].position, area) for row in matches}
 
 
-def _apply(user: str, rows: list, wanted: dict) -> bool:
+def _apply(user: str, wanted: dict) -> bool:
 	"""Add, update and switch off rows until they match `wanted`, then move the open cases."""
-	have = {row.parent: row for row in rows}
+	have = {
+		row.parent: row
+		for row in frappe.get_all(
+			ROW,
+			filters={"user": user, "parenttype": DESK},
+			fields=["name", "parent", "position", "administrative_area", "active"],
+		)
+	}
 	changed, left = False, []
 	for desk_name in sorted(set(have) | set(wanted)):
 		row, target = have.get(desk_name), wanted.get(desk_name)
@@ -121,7 +116,7 @@ def _apply(user: str, rows: list, wanted: dict) -> bool:
 		desk = frappe.get_doc(DESK, desk_name, for_update=True)
 		officer = next((o for o in desk.officers if row and o.name == row.name), None)
 		if not officer:
-			officer = desk.append("officers", {"user": user, "from_registry": 1})
+			officer = desk.append("officers", {"user": user})
 		officer.active = int(bool(target))
 		if target:
 			officer.position, officer.administrative_area = target

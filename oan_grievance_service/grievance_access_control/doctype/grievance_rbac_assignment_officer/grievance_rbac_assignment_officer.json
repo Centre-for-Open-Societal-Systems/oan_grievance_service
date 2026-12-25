@@ -18,8 +18,7 @@
   "on_leave",
   "col_officer",
   "max_open_cases",
-  "last_assigned_at",
-  "from_registry"
+  "last_assigned_at"
  ],
  "fields": [
   {
@@ -131,20 +130,13 @@
    "in_list_view": 0,
    "label": "Last Assigned At",
    "read_only": 1
-  },
-  {
-   "default": "0",
-   "description": "This row follows the officer's registry record. Untick to manage it by hand.",
-   "fieldname": "from_registry",
-   "fieldtype": "Check",
-   "label": "From Registry"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-25 18:00:00.000000",
+ "modified": "2026-11-21 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Access Control",
  "name": "Grievance RBAC Assignment Officer",
