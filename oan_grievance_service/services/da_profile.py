@@ -56,6 +56,9 @@ ACTIVE = "ACTIVE"
 # The default of the Grievance Settings field: a Single's new field holds nothing until the
 # settings are saved, so a blank reads as the default.
 DEFAULT_REGISTER_ID = "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90"
+DEFAULT_STAFF_REGISTER_ID = "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10"
+# A staff member's Keycloak username is their Staff ID.
+STAFF_ID_PREFIX = "STAFF-"
 
 REGION, ZONE, WOREDA, KEBELE = "region", "zone", "woreda", "kebele"
 GEO_LEVELS = (REGION, ZONE, WOREDA, KEBELE)
@@ -96,6 +99,8 @@ class Profile:
 	phone: str = ""
 	position: str = ""
 	status: str = ""
+	department: str = ""
+	specialisation: str = ""
 	reports_to: str = ""
 	location: Location = field(default_factory=Location)
 
@@ -118,6 +123,7 @@ def settings() -> frappe._dict:
 	return frappe._dict(
 		url=(doc.get("da_registry_url") or "").strip().rstrip("/"),
 		register_id=(doc.get("da_register_id") or "").strip() or DEFAULT_REGISTER_ID,
+		staff_register_id=(doc.get("staff_register_id") or "").strip() or DEFAULT_STAFF_REGISTER_ID,
 	)
 
 
@@ -163,6 +169,8 @@ def profile_from_record(record: dict) -> Profile:
 		phone=_text(record.get("mobile_number")),
 		position=_text(record.get("position")),
 		status=_text(record.get("record_status")),
+		department=_text(record.get("department")),
+		specialisation=_text(record.get("specialisation")),
 		reports_to=_text(reports_to),
 		location=_location_of(record),
 	)
@@ -209,10 +217,33 @@ def _fetch(user: str) -> Profile | None:
 		record_id = _text(hit.get("internal_record_id")) if hit else ""
 		if not record_id:
 			return None
+	return _read_record(session, conf, _register_of(_claims(), conf), record_id)
+
+
+def profile_of_principal(principal: dict) -> Profile | None:
+	"""The profile named by an IAM principal's `da_record_id`, from the Staff or DA register.
+
+	For login hooks, which run before the request's claims are set. Not cached.
+	"""
+	record_id = _text(principal.get(RECORD_ID_CLAIM))
+	if not record_id:
+		return None
+	conf = settings()
+	if not conf.url:
+		raise RegistryUnavailable("not_configured")
+	return _read_record(_forwarded_session(), conf, _register_of(principal, conf), record_id)
+
+
+def _register_of(claims: dict, conf) -> str:
+	username = _text(claims.get("preferred_username")).upper()
+	return conf.staff_register_id if username.startswith(STAFF_ID_PREFIX) else conf.register_id
+
+
+def _read_record(session: requests.Session, conf, register_id: str, record_id: str) -> Profile | None:
 	record = _post(
 		session,
 		f"{conf.url}{RECORD_PATH}",
-		{"subject_register_id": conf.register_id, "subject_record_id": record_id},
+		{"subject_register_id": register_id, "subject_record_id": record_id},
 	)
 	if not isinstance(record, dict) or not record:
 		return None

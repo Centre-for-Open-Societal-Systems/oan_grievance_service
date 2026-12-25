@@ -23,7 +23,8 @@
   "col_validity",
   "assigned_by",
   "sec_officers",
-  "officers"
+  "officers",
+  "registry_designations"
  ],
  "fields": [
   {
@@ -137,12 +138,19 @@
    "label": "Officers",
    "options": "Grievance RBAC Assignment Officer",
    "reqd": 0
+  },
+  {
+   "description": "Registry designations whose officers join this desk when they first sign in.",
+   "fieldname": "registry_designations",
+   "fieldtype": "Table",
+   "label": "Registry Designations",
+   "options": "Grievance Desk Designation"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-07 10:00:14.000000",
+ "modified": "2026-12-25 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Access Control",
  "name": "Grievance RBAC Assignment",

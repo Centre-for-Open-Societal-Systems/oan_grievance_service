@@ -148,6 +148,9 @@ oan_auth_on_delegated_login = [
 	"oan_grievance_service.api.v1.profile.on_delegated_login_hook",
 	# An officer's first sign-in takes the position assignments waiting on their email.
 	"oan_grievance_service.grievance_access_control.positions.claim_on_login",
+	# Opt-in: seat a new officer from their registry record. After claim_on_login, so an
+	# admin's own row wins.
+	"oan_grievance_service.services.registry_onboarding.onboard_on_login",
 ]
 
 # Scopes oan_auth_service's /v1/admin/* endpoints (users, roles, permissions) to the roles and
