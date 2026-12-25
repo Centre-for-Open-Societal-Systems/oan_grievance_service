@@ -7,9 +7,9 @@ Both are read with the service account of a login option (`OAN IAM Service.admin
 `admin_client_secret`), not with the caller's token: an officer admin need not hold Keycloak or
 registry roles. That account needs:
 
-- `realm-management`: `view-users`, `query-users`, `view-clients`, and `manage-users` to give the
-  chosen person the officer role on this app's client (without it their next sign-in would strip the
-  role placed here);
+- `realm-management`: `view-users` and `view-clients`. Nothing is written to Keycloak: only people
+  who already hold the officer role on this app's client are offered, as sign-in sets a User's roles to
+  what Keycloak grants;
 - on the Staff register's staff API, a client role that may read records (e.g. `Data Supervisor`).
 
 Nothing here returns a token or a secret.
@@ -26,14 +26,15 @@ from oan_auth_service.api import iam_tokens, iam_users
 from oan_auth_service.api import operational_log as oplog
 from oan_auth_service.config import settings as auth_settings
 
-from oan_grievance_service.services import account, da_profile
 from oan_grievance_service.services import constants as C
+from oan_grievance_service.services import da_profile
 from oan_grievance_service.services import officer as officer_service
 
 # The Staff register of the registry that also holds the DA register (da-registry, meta_data/zz-staff).
 STAFF_REGISTER_ID = "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10"
 TIMEOUT_SECONDS = 10
 SEARCH_LIMIT = 20
+ROLE_PAGE_SIZE = 100
 
 # Keycloak user attributes the registry sets on the accounts it creates.
 RECORD_ID_ATTRIBUTE = "da_record_id"
@@ -109,19 +110,39 @@ class _Keycloak:
 			frappe.throw(_("This person was not found in Keycloak."), frappe.DoesNotExistError)
 		return self.call("GET", f"/users/{keycloak_id}")
 
-	def grant_client_roles(self, keycloak_id: str, roles: set[str]) -> None:
+	def role_members(self, role: str) -> dict[str, dict]:
+		"""{id: user} of everyone given client role `role` directly (not through a group or composite)."""
 		clients = self.call("GET", "/clients", params={"clientId": self.application})
 		if not clients:
 			raise DirectoryError(_("Keycloak client {0} was not found.").format(self.application))
-		client = clients[0]["id"]
-		existing = self.call("GET", f"/clients/{client}/roles", params={"max": 1000}) or []
-		found = [role for role in existing if role["name"] in roles]
-		missing = roles - {role["name"] for role in found}
-		if missing:
-			raise DirectoryError(
-				_("Keycloak client {0} has no role {1}.").format(self.application, ", ".join(sorted(missing)))
-			)
-		self.call("POST", f"/users/{keycloak_id}/role-mappings/clients/{client}", json=found)
+		path = f"/clients/{clients[0]['id']}/roles/{requests.utils.quote(role, safe='')}/users"
+		members = {}
+		while True:
+			try:
+				page = self.call(
+					"GET",
+					path,
+					params={"first": len(members), "max": ROLE_PAGE_SIZE, "briefRepresentation": "false"},
+				)
+			except frappe.DoesNotExistError:
+				raise DirectoryError(
+					_("Keycloak client {0} has no role {1}.").format(self.application, role)
+				) from None
+			members.update({user["id"]: user for user in page or []})
+			if len(page or []) < ROLE_PAGE_SIZE:
+				return members
+
+	def officers(self, role: str, level: str | None) -> list[dict]:
+		"""The enabled users who may be added: they hold the role, and at the top rung Desk Head too."""
+		needed = [officer_service.FRAPPE_ROLES[role]]
+		if officer_service.is_head(level):
+			needed.append(C.ROLE_DESK_HEAD)
+		first, *rest = [self.role_members(name) for name in needed]
+		return [
+			user
+			for user_id, user in first.items()
+			if user.get("enabled") and all(user_id in members for members in rest)
+		]
 
 
 def _attribute(user: dict, *names: str) -> str:
@@ -163,27 +184,32 @@ def _local_users(keycloak_id: str, email: str, login_option: str) -> list[str]:
 	return [*found, by_email] if by_email and by_email not in found else found
 
 
-def search(q: str) -> list[dict]:
-	"""Enabled Keycloak users matching `q` on username, name or email."""
+def search(q: str, role: str, level: str | None) -> list[dict]:
+	"""Users who may be added as `role` at `level`, whose username, name or email holds every term of `q`."""
 	keycloak = _Keycloak()
-	# Keycloak matches each term as a prefix unless it is wrapped in wildcards.
-	terms = " ".join(f"*{term}*" for term in q.replace("*", " ").split())
-	users = keycloak.call(
-		"GET",
-		"/users",
-		params={"search": terms, "enabled": "true", "max": SEARCH_LIMIT, "briefRepresentation": "false"},
-	)
-	return [_summary(user, keycloak.login_option.key) for user in users or []]
+	terms = q.casefold().split()
+	found = []
+	for user in keycloak.officers(role, level):
+		text = " ".join(
+			str(user.get(key) or "") for key in ("username", "firstName", "lastName", "email")
+		).casefold()
+		if all(term in text for term in terms):
+			found.append(user)
+	found.sort(key=lambda user: (user.get("firstName") or "", user.get("lastName") or ""))
+	return [_summary(user, keycloak.login_option.key) for user in found[:SEARCH_LIMIT]]
 
 
-def add_keycloak_users(candidates: list[dict], q: str) -> tuple[list[dict], str | None]:
-	"""`candidates` plus the Keycloak users matching `q`, and why Keycloak could not be asked, if so.
+def add_keycloak_users(
+	candidates: list[dict], q: str, role: str, level: str | None
+) -> tuple[list[dict], str | None]:
+	"""`candidates` plus the Keycloak users who may be added, and why Keycloak could not be asked, if so.
 
 	Keycloak users come first. A candidate with the same email is that person: one entry, keeping the
-	account's own values.
+	account's own values. A candidate who signs in through Keycloak but is not among them lacks the
+	role there, so is left out.
 	"""
 	try:
-		users = search(q)
+		users = search(q, role, level)
 	except DirectoryError as e:
 		return [{**c, "source": "grievance"} for c in candidates], str(e)
 	by_email = {c["email"].lower(): c for c in candidates}
@@ -191,7 +217,7 @@ def add_keycloak_users(candidates: list[dict], q: str) -> tuple[list[dict], str 
 	for user in users:
 		known = by_email.pop(user["email"], None) if user["email"] else None
 		entries.append(_entry(user, known))
-	return entries + [{**c, "source": "grievance"} for c in by_email.values()], None
+	return entries + [{**c, "source": "grievance"} for c in by_email.values() if not c["delegated"]], None
 
 
 def _entry(user: dict, known: dict | None = None) -> dict:
@@ -238,13 +264,15 @@ def candidate(keycloak_id: str) -> dict:
 	return result
 
 
-def ensure_login(keycloak_id: str) -> tuple[str, str]:
-	"""(User id, email) of a Keycloak person, creating the account their first sign-in would use."""
+def link_login(keycloak_id: str, role: str, level: str | None) -> tuple[str, str]:
+	"""(User id, email) under which a Keycloak person who may be added signs in here."""
 	keycloak = _Keycloak()
-	user = keycloak.user(keycloak_id)
+	user = next((u for u in keycloak.officers(role, level) if u["id"] == keycloak_id), None)
+	if not user:
+		frappe.throw(
+			_("This Keycloak account does not have the role needed to be added."), frappe.ValidationError
+		)
 	summary = _summary(user, keycloak.login_option.key)
-	if not user.get("enabled"):
-		frappe.throw(_("This Keycloak account is disabled."), frappe.ValidationError)
 	if not summary["email"]:
 		frappe.throw(_("This Keycloak account has no email address."), frappe.ValidationError)
 	if summary["officer_role"]:
@@ -263,15 +291,6 @@ def ensure_login(keycloak_id: str) -> tuple[str, str]:
 	user_id = iam_users.resolve_user(principal, keycloak.login_option)
 	iam_users.sync_profile(user_id, principal)
 	return user_id, summary["email"]
-
-
-def grant_roles(keycloak_id: str, user_id: str) -> None:
-	"""Give the person, as client roles, the officer roles just placed on their User.
-
-	Sign-in sets a User's roles to what Keycloak grants, so a role only placed here would be lost.
-	"""
-	placed = {C.ROLE_OFFICER, C.ROLE_REVIEW_OFFICER, C.ROLE_DESK_HEAD} & account.user_roles(user_id)
-	_Keycloak().grant_client_roles(keycloak_id, placed)
 
 
 def _registry(token: str):

@@ -164,8 +164,8 @@ class CreateOfficer(Body):
 	)
 	keycloak_id: NonBlank | None = Field(
 		None,
-		description="The Keycloak user picked from GET /officers/candidates. Their login is created if "
-		+ "missing, its email is used instead of `email`, and they are given the officer role in Keycloak",
+		description="The Keycloak user picked from GET /officers/candidates, who must hold the officer "
+		+ "role there. Their sign-in account is linked and its email is used instead of `email`",
 	)
 
 	_email = field_validator("email")(normalize_email)
@@ -295,13 +295,14 @@ class CandidatesQuery(Body):
 	role: Role = "Officer"
 	q: str | None = None
 	limit: int = Field(default=50, ge=1, le=200)
+	level: Level | None = Field(None, description="The level being added; narrows the Keycloak users")
 	include_keycloak: bool = Field(False, description="Also search Keycloak for q (2 characters or more)")
 	keycloak_id: str | None = Field(
 		None, description="Return this Keycloak user only, with their Staff register prefill"
 	)
 
 	_role = field_validator("role", mode="before")(role_or_default)
-	_blank = field_validator("q", "keycloak_id", mode="before")(blank_to_none)
+	_blank = field_validator("q", "level", "keycloak_id", mode="before")(blank_to_none)
 
 
 class StatusCountsQuery(OfficerFilters):
@@ -387,8 +388,9 @@ def list_officers(
 	+ "role but are on no desk, so hold no position yet. Place one with POST /api/v1/officers. An "
 	+ "identity-provider login shows up here once the provider has granted the role. q matches "
 	+ "name or email. System Manager and Administrator accounts are never listed. "
-	+ "With include_keycloak, enabled Keycloak users matching q (username, name or email, up to 20) "
-	+ "come first; officer_role is set for one who is already an officer or reviewer, and "
+	+ "With include_keycloak, enabled Keycloak users who hold the role on this app's client (at the "
+	+ "top level, Desk Head too) and match q (username, name or email, up to 20) come first, and "
+	+ "identity-provider accounts without it are left out; officer_role is set for one who is already an officer or reviewer, and "
 	+ "keycloak_error says why Keycloak could not be searched. With keycloak_id, only that user is "
 	+ "returned, with registry_status and prefill: designation, department, area per level, "
 	+ "reports_to and phone from the Staff register.",
@@ -401,6 +403,7 @@ def officer_candidates(
 	limit: int | str = 50,
 	include_keycloak: bool = False,
 	keycloak_id: str | None = None,
+	level: str | None = None,
 	**kwargs,
 ):
 	"""Return the accounts that can be made officers."""
@@ -412,7 +415,7 @@ def officer_candidates(
 		data = {"candidates": service.list_candidates(role=role, q=q, limit=int(limit))}
 		if include_keycloak and q and len(q) >= 2:
 			data["candidates"], data["keycloak_error"] = staff_directory.add_keycloak_users(
-				data["candidates"], q
+				data["candidates"], q, role, level
 			)
 	return success_response(data=data, message=_("Officer candidates retrieved"))
 
@@ -497,8 +500,8 @@ def get_officer(officer: str, **kwargs):
 	+ "false) the department is created too, refused when it already exists. reports_to is an L2 officer and is only for "
 	+ "an L1. The email must already have a login; an unknown email is a 404. The login keeps its own "
 	+ "password and roles and is given the officer or review role; a System Manager or Administrator "
-	+ "is never managed here. With keycloak_id the login is created if missing and the role is also "
-	+ "given in Keycloak; if Keycloak refuses, nothing is created.",
+	+ "is never managed here. With keycloak_id the person's Keycloak account, which must already hold "
+	+ "the role, is linked and placed; nothing is written to Keycloak.",
 	tags=["Administration"],
 	response_model=OfficerData,
 )
@@ -542,11 +545,8 @@ def create_officer(
 			field_errors(CreateOfficer, {"service_categories": "Required for a non-head officer"})
 	if keycloak_id:
 		# After the scope checks, so a refused caller creates no account.
-		fields["user_id"], fields["email"] = staff_directory.ensure_login(keycloak_id)
+		fields["user_id"], fields["email"] = staff_directory.link_login(keycloak_id, role, level)
 	user_id = service.create(**fields)
-	if keycloak_id:
-		# Last, so a refused officer leaves no role behind; a refusal here rolls the officer back.
-		staff_directory.grant_roles(keycloak_id, user_id)
 	return success_response(data={"officer": service.record(user_id)}, message=_("{0} created").format(role))
 
 
