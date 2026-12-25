@@ -472,6 +472,8 @@ services:
         redis_host: redis
         redis_port: 6379
         allow_degradation: true
+      client-control:
+        max_body_size: 28311552
   - name: oan-grievance-ivr-webhooks-custom-post
     description: Inbound IVR webhook, called with the gateway key of the IVR platform consumer; not rate
       limited.
@@ -498,6 +500,8 @@ services:
         headers:
           set:
             Authorization: $env://OAN_GRIEVANCE_IVR_FRAPPE_AUTHORIZATION
+      client-control:
+        max_body_size: 28311552
   - name: oan-grievance-officer-core-bearer-delete
     description: 'Back-office and staff triage operations: bulk listing, notes, assignment, rejection,
       and officer options.'

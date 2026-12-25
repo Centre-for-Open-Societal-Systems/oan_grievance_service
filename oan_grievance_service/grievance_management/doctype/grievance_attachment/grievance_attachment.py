@@ -6,8 +6,8 @@ from frappe import _
 from frappe.model.document import Document
 
 # The prototype's evidence panel states the limits, and the backend has to hold
-# them rather than trust them: "Max 10 MB - JPG, PNG, PDF, MP3".
-MAX_SIZE_BYTES = 10 * 1024 * 1024
+# them rather than trust them: "Max 5 MB - JPG, PNG, PDF, MP3".
+MAX_SIZE_BYTES = 5 * 1024 * 1024
 
 # Most form fields the signed-PDF check walks, so a crafted form tree cannot keep the upload
 # request busy. Far above what a real form carries.
@@ -76,7 +76,8 @@ class GrievanceAttachment(Document):
 		)
 
 	def validate_size(self):
-		if self.size_bytes and self.size_bytes > MAX_SIZE_BYTES:
+		# New files only: evidence stored under an earlier, larger limit stays editable.
+		if self.is_new() and self.size_bytes and self.size_bytes > MAX_SIZE_BYTES:
 			frappe.throw(
 				_("{0} is {1} MB. The limit is {2} MB.").format(
 					frappe.bold(self.file_name),
