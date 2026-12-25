@@ -962,6 +962,28 @@ def _check_rejection_length(reason, action_taken=None, resolution_summary=None):
 			)
 
 
+def _is_submitter_transition(doc, action_name: str) -> bool:
+	"""Whether `action_name` from `doc`'s current state is allowed for a submitter role."""
+	from frappe.model.workflow import get_workflow
+
+	workflow = get_workflow(doc.doctype)
+	return any(
+		row.state == doc.workflow_state
+		and row.action == action_name
+		and row.allowed in permissions.SUBMITTER_ROLES
+		for row in workflow.transitions
+	)
+
+
+def _assert_can_act_as_officer(doc, user=None):
+	user = user or frappe.session.user
+	if not permissions.can_act_as_officer(user, doc):
+		frappe.throw(
+			_("You do not have permission to perform officer actions on this grievance."),
+			frappe.PermissionError,
+		)
+
+
 def _get_available_actions_for_user(doc):
 	"""List actions available to the current user on this grievance with localized labels."""
 	if not permissions.has_grievance_permission(doc, "write"):
@@ -969,6 +991,7 @@ def _get_available_actions_for_user(doc):
 
 	user = frappe.session.user
 	is_staff = permissions.is_staff(user)
+	can_act_officer = permissions.can_act_as_officer(user, doc)
 
 	actions = lifecycle.actions_available(doc)
 	result = []
@@ -978,6 +1001,8 @@ def _get_available_actions_for_user(doc):
 		if act in ("Assign", duplicates.ACTION_CONFIRM):
 			continue
 		if act == "Reopen" and sla.reopen_window_closed(doc):
+			continue
+		if not can_act_officer and not _is_submitter_transition(doc, act):
 			continue
 		result.append(
 			{
@@ -1034,7 +1059,7 @@ def _possible_duplicate(doc):
 	view = {
 		"ticket_number": tn.display(best.duplicate_of),
 		"match_level": best.match_level,
-		"can_review": permissions.has_grievance_permission(doc, "write"),
+		"can_review": permissions.can_act_as_officer(frappe.session.user, doc),
 	}
 	main = frappe.get_doc("Grievance", best.duplicate_of)
 	if permissions.has_grievance_permission(main, "read"):
@@ -1395,6 +1420,8 @@ def action(
 			_("Only staff members can add internal notes or use a response template."),
 			frappe.PermissionError,
 		)
+	if not _is_submitter_transition(doc, matching_action):
+		_assert_can_act_as_officer(doc, user)
 
 	if matching_action in ACTIONS_REQUIRING_REASON and (not reason or not reason.strip()):
 		frappe.throw(
@@ -1847,6 +1874,8 @@ def message(
 	is_staff = permissions.is_staff(user)
 	if internal and not is_staff:
 		frappe.throw(_("Only staff members can post internal notes."), frappe.PermissionError)
+	if internal:
+		_assert_can_act_as_officer(doc, user)
 
 	client_msg_id = client_message_id or kwargs.get("client_message_id")
 	prepared = prepare_uploads(doc.name)
@@ -1957,6 +1986,7 @@ def reassign(
 	from oan_grievance_service.services import reassignment
 
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	changes = reassignment.resolve(
 		doc,
 		target_department,
@@ -1985,6 +2015,7 @@ def reassign(
 def _load_open_for_officer(ticket_number):
 	"""The case, for an officer who may act on it, while it is still open (not decided)."""
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	if sla.sla_category_of(doc.workflow_state) == sla.STOPPED:
 		frappe.throw(
 			_("This grievance is already {0}.").format(_(doc.workflow_state)),
@@ -2167,6 +2198,7 @@ def defer_sla(
 	from oan_grievance_service.api.v1.change_request import raise_change_request
 
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	if not doc.sla_due_date:
 		frappe.throw(_("This grievance has no SLA deadline to defer."), title=_("No SLA Deadline"))
 
@@ -2229,6 +2261,7 @@ def confirm_duplicate(ticket_number: str, main_ticket: str | None = None, note: 
 	case becomes read-only. It cannot be undone.
 	"""
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	main_name = _load(main_ticket).name if main_ticket else None
 	_history, entry = duplicates.confirm(doc, main_name, note)
 	doc.reload()
@@ -2262,6 +2295,7 @@ def confirm_duplicate(ticket_number: str, main_ticket: str | None = None, note: 
 def dismiss_duplicate(ticket_number: str, note: str | None = None, **kwargs):
 	"""An officer rules the flag is wrong. The case stays a normal one."""
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	entry = duplicates.dismiss(doc, note)
 	return success_response(
 		data={

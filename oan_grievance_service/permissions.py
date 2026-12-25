@@ -494,6 +494,49 @@ def has_grievance_permission(doc, ptype="read", user=None):
 	return ptype == "read" and _scope_covers(doc, officer_case_scopes(user))
 
 
+def _is_first_rung_on_case(user, doc) -> bool:
+	"""Whether `user` sits on the lowest active rung of the escalation chain for `doc`."""
+	from oan_grievance_service.grievance_masters.doctype.grievance_role_level.grievance_role_level import (
+		GrievanceRoleLevel,
+	)
+	from oan_grievance_service.services.sla import rung_on_case
+
+	chain = GrievanceRoleLevel.get_chain()
+	first_rung = chain[0].name if chain else None
+	return bool(first_rung) and rung_on_case(user, doc) == first_rung
+
+
+def can_act_as_officer(user, doc) -> bool:
+	"""Whether `user` may take officer actions on `doc`.
+
+	Admins (`UNRESTRICTED_ROLES`) always pass, matching the rest of this module.
+	A regular officer must hold `ROLE_OFFICER`, not be barred from a sensitive case,
+	and oversee `doc` (assigned to them, or above the assignee on a covering desk).
+
+	If `user` filed `doc` on someone else's behalf (`assisted_by_officer == user`),
+	they may act as an officer only while they are the current assignee, the case has
+	not been escalated, and they hold the lowest active rung on the case.
+	"""
+	user = user or frappe.session.user
+	roles = set(frappe.get_roles(user))
+
+	if roles & UNRESTRICTED_ROLES:
+		return True
+
+	if ROLE_OFFICER not in roles or _barred_from_sensitive(doc, user):
+		return False
+
+	if not oversees(user, doc):
+		return False
+
+	if doc.get("assisted_by_officer") == user:
+		return (
+			doc.get("assigned_to") == user and not doc.get("escalated") and _is_first_rung_on_case(user, doc)
+		)
+
+	return True
+
+
 def officer_write_check(user=None):
 	"""A test for "may this user act on this case row", with the desk teams read once.
 
