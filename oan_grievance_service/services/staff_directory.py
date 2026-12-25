@@ -132,7 +132,7 @@ def _summary(user: dict, login_option: str) -> dict:
 	email = (user.get("email") or "").strip().lower()
 	username = (user.get("username") or "").strip()
 	local = _local_users(user["id"], email, login_option)
-	role = next(filter(None, (officer_service.role_of(name) for name in local)), None)
+	role = next((r for name in local if (r := officer_service.role_of(name))), None)
 	return {
 		"keycloak_id": user["id"],
 		"username": username,
