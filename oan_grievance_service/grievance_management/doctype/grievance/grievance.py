@@ -250,9 +250,9 @@ class Grievance(Document):
 			)
 
 	def keep_classification_in_step_with_the_type(self):
-		"""A case moved to another type takes that type's flags and rules, read at the original
-		filing date: moving a case never changes the season it was filed in."""
-		if self.has_value_changed("grievance_type"):
+		"""A case moved to another type or category takes that type's flags and rules, read at
+		the original filing date: moving a case never changes the season it was filed in."""
+		if self.has_value_changed("grievance_type") or self.has_value_changed("service_category"):
 			classification.classify_grievance(self)
 
 	def guard_assignee_has_desk(self):

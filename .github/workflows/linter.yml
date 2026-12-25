@@ -62,4 +62,6 @@ jobs:
         run: |
           pip install pip-audit
           cd ${GITHUB_WORKSPACE}
-          pip-audit --desc on .
+          # CVE-2026-137940 (Pillow ImageMath): no fixed release yet and we do not use ImageMath.
+          # Drop the ignore once Pillow ships a fix.
+          pip-audit --desc on --ignore-vuln CVE-2026-137940 .

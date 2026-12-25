@@ -2389,7 +2389,8 @@ def options(
 	With `ticket_number` the officers are the assignees that case can be reassigned to: only
 	officers whose region covers the case's administrative area (the case's own area wins over
 	`administrative_area`), in the case's category unless another is named, and never the
-	category admin (the top rung), who is not an assignee for a reassignment.
+	category admin (the top rung), who is not an assignee for a reassignment. A caller on a rung
+	is offered nobody above the next staffed rung up.
 	"""
 	cat = service_category or category
 	exclude_role_levels = None
@@ -2397,11 +2398,14 @@ def options(
 		from oan_grievance_service.grievance_access_control.doctype.grievance_rbac_assignment.grievance_rbac_assignment import (
 			top_rung,
 		)
+		from oan_grievance_service.services.reassignment import levels_out_of_reach
 
 		case = _load(ticket_number, ptype="read")
 		administrative_area = case.administrative_area
 		cat = cat or case.service_category
-		exclude_role_levels = {top_rung()} - {None}
+		exclude_role_levels = ({top_rung()} - {None}) | levels_out_of_reach(
+			case, frappe.session.user, find_department(department), cat
+		)
 	# One lookup serves both lists, so a short name works for either. An unknown department
 	# matches nothing: no categories and no officers, and no further queries.
 	department_id = find_department(department)
