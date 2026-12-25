@@ -174,6 +174,55 @@ def approver(grievance, request):
 	return None
 
 
+def _officer_meets_entry_level(officer: str, entry_role_level: str | None, desks: list[dict]) -> bool:
+	"""Whether `officer` holds an active row on `desks` at or above `entry_role_level`.
+
+	If `entry_role_level` is empty or not part of the active role-level chain, returns True.
+	"""
+	if not entry_role_level:
+		return True
+	orders = {rung.name: rung.level_order for rung in GrievanceRoleLevel.get_chain()}
+	if entry_role_level not in orders:
+		return True
+	desk_names = [d.get("name") for d in desks if d.get("name")]
+	if not desk_names:
+		return False
+	min_order = orders[entry_role_level]
+	role_levels = frappe.get_all(
+		"Grievance RBAC Assignment Officer",
+		filters={
+			"parent": ["in", desk_names],
+			"parenttype": "Grievance RBAC Assignment",
+			"user": officer,
+			"active": 1,
+		},
+		pluck="role_level",
+	)
+	return any(orders.get(rl, -1) >= min_order for rl in role_levels)
+
+
+def levels_out_of_reach(grievance, user, department=None, category=None) -> set[str]:
+	"""Rungs `user` may not reassign to: all above the next one up that someone holds on the
+	receiving desk. Empty for an administrator and for a user with no rung in the chain.
+	"""
+	if is_unrestricted(user):
+		return set()
+	rungs = [rung.name for rung in GrievanceRoleLevel.get_chain()]
+	current = current_level_of(user)
+	if current not in rungs:
+		return set()
+	above = rungs[rungs.index(current) + 1 :]
+	for index, rung in enumerate(above):
+		if find_officer_by_role_level(
+			rung,
+			department=department,
+			administrative_area=grievance.administrative_area,
+			category=category or grievance.service_category,
+		):
+			return set(above[index + 1 :])
+	return set()
+
+
 def resolve(grievance, department=None, officer=None, actor=None, category=None, grievance_type=None) -> dict:
 	"""Resolve receiving department, officer, category and type for a reassignment.
 
@@ -328,20 +377,46 @@ def resolve(grievance, department=None, officer=None, actor=None, category=None,
 					)
 
 	# 4. Officer
-	# Sensitivity follows the type the case is moving to, not the one it has: a case moved to a
-	# sensitive type must leave a Kebele-level officer, and must not be handed to one.
+	# Sensitivity and entry_role_level follow the type the case is moving to, not the one it has:
+	# a case moved to a sensitive type must leave a Kebele-level officer, and must not be handed
+	# to one or to an officer below the type's prescribed entry_role_level.
 	from oan_grievance_service.permissions import is_kebele_level_officer
 
-	sensitive = (
-		bool(frappe.db.get_value("Grievance Type", chosen_type, "is_sensitive"))
+	type_info = (
+		frappe.db.get_value("Grievance Type", chosen_type, ["is_sensitive", "entry_role_level"], as_dict=True)
 		if chosen_type
-		else bool(grievance.get("is_sensitive"))
+		else None
 	)
+	sensitive = bool(type_info.is_sensitive) if type_info else bool(grievance.get("is_sensitive"))
+	entry_role_level = type_info.entry_role_level if type_info else None
+	out_of_reach = levels_out_of_reach(grievance, actor, department, chosen_cat)
 	chosen_desk = candidate_desks[0]
 	if officer:
+		# The current assignee stays nameable: a category-only move sends them back unchanged.
+		if out_of_reach and officer != grievance.assigned_to:
+			rows = query_active_officer_assignments(
+				user=officer,
+				assignments=[d.get("name") for d in candidate_desks],
+				fields=lambda c, p, u: [c.role_level],
+				order_by=None,
+			)
+			if rows and all(row.role_level in out_of_reach for row in rows):
+				frappe.throw(
+					_("You can only reassign up to the next level above yours."),
+					frappe.ValidationError,
+					title=_("Invalid Officer"),
+				)
 		if sensitive and is_kebele_level_officer(officer):
 			frappe.throw(
 				_("A sensitive case cannot be assigned to a Kebele-level officer."),
+				frappe.ValidationError,
+				title=_("Invalid Officer"),
+			)
+		if entry_role_level and not _officer_meets_entry_level(officer, entry_role_level, candidate_desks):
+			frappe.throw(
+				_("Invalid Officer: {0} is below the required role level ({1}) for {2}.").format(
+					officer, entry_role_level, chosen_type
+				),
 				frappe.ValidationError,
 				title=_("Invalid Officer"),
 			)
@@ -356,12 +431,25 @@ def resolve(grievance, department=None, officer=None, actor=None, category=None,
 				for cd in officer_desks(grievance, department, current_officer)
 				if cd.get("name") in surviving
 			]
-			if kept:
+			if kept and _officer_meets_entry_level(current_officer, entry_role_level, kept):
 				chosen_officer, chosen_desk = current_officer, kept[0]
 
 		if not chosen_officer:
-			desk_doc = frappe.get_doc("Grievance RBAC Assignment", chosen_desk.get("name"))
-			chosen_officer = pick_officer_by_strategy(desk_doc, grievance, sensitive=sensitive)
+			# The nearest desk may seat nobody who qualifies while a wider one does.
+			for desk in candidate_desks:
+				if desk.get("grievance_type_scope") not in (None, "", chosen_type):
+					continue
+				desk_doc = frappe.get_doc("Grievance RBAC Assignment", desk.get("name"))
+				chosen_officer = pick_officer_by_strategy(
+					desk_doc,
+					grievance,
+					sensitive=sensitive,
+					min_role_level=entry_role_level,
+					exclude_role_levels=out_of_reach,
+				)
+				if chosen_officer:
+					chosen_desk = desk
+					break
 			if not chosen_officer:
 				frappe.throw(_("No active officer; name one."), frappe.ValidationError, title=_("No Officer"))
 
@@ -408,16 +496,40 @@ def validate(grievance, request):
 			title=_("Invalid Officer"),
 		)
 
-	if not is_unrestricted(request.requested_by) and proposed_officer:
-		desks = officer_desks(grievance, proposed_dept, proposed_officer)
-		accepting = [
-			d
-			for d in desks
-			if (not d.get("category_scope") or d.get("category_scope") == proposed_cat)
-			and (not d.get("grievance_type_scope") or d.get("grievance_type_scope") == proposed_type)
-		]
-		if not accepting:
-			frappe.throw(_("Invalid Officer"), frappe.ValidationError, title=_("Invalid Officer"))
+	desks = officer_desks(grievance, proposed_dept, proposed_officer) if proposed_officer else []
+	accepting = [
+		d
+		for d in desks
+		if (not d.get("category_scope") or d.get("category_scope") == proposed_cat)
+		and (not d.get("grievance_type_scope") or d.get("grievance_type_scope") == proposed_type)
+	]
+	if proposed_officer and not accepting and not is_unrestricted(request.requested_by):
+		frappe.throw(_("Invalid Officer"), frappe.ValidationError, title=_("Invalid Officer"))
+
+	if proposed_officer and proposed_type:
+		from oan_grievance_service.permissions import is_kebele_level_officer
+
+		type_info = frappe.db.get_value(
+			"Grievance Type", proposed_type, ["is_sensitive", "entry_role_level"], as_dict=True
+		)
+		if type_info and type_info.is_sensitive and is_kebele_level_officer(proposed_officer):
+			frappe.throw(
+				_("A sensitive case cannot be assigned to a Kebele-level officer."),
+				frappe.ValidationError,
+				title=_("Invalid Officer"),
+			)
+		if (
+			type_info
+			and type_info.entry_role_level
+			and not _officer_meets_entry_level(proposed_officer, type_info.entry_role_level, accepting)
+		):
+			frappe.throw(
+				_("Invalid Officer: {0} is below the required role level ({1}) for {2}.").format(
+					proposed_officer, type_info.entry_role_level, proposed_type
+				),
+				frappe.ValidationError,
+				title=_("Invalid Officer"),
+			)
 
 
 def on_pending(grievance, request):

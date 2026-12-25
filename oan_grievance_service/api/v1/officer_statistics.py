@@ -1,13 +1,11 @@
 # Copyright (c) 2026, COSS - Centre for Open Societal Systems and contributors
 # For license information, please see license.txt
 
-"""Officer statistics for the Nodal Officers (L1) and Senior Officers (L2) admin tabs.
+"""Officer statistics for the User Management admin tabs.
 
 Read-only and separate from officer profile CRUD. Every figure is computed from live
 Grievance data on each call (see services/officer_statistics.py), never stored.
 """
-
-from typing import Literal
 
 import frappe
 from frappe import _
@@ -33,9 +31,10 @@ route = prefixed("/api/v1/officers")
 class OfficerStatisticsRecord(BaseModel):
 	user: str
 	full_name: str | None = None
-	level: Literal["L1", "L2"]
+	level: str
 	role_level: str
 	assigned: int
+	active_assigned: int = 0
 	resolved: int
 	avg_resolution_hours: float | None = None
 	resolution_rate: float
@@ -49,7 +48,7 @@ class OfficerStatisticsListData(BaseModel):
 class ListOfficerStatistics(PageParams, Body):
 	"""Unknown query parameters are rejected, so a mistyped filter cannot return an unfiltered list."""
 
-	level: Literal["L1", "L2"] | None = None
+	level: str | None = None
 	department: str | None = None
 
 	_blank = field_validator("level", "department", mode="before")(blank_to_none)
@@ -61,11 +60,13 @@ class ListOfficerStatistics(PageParams, Body):
 @validate_request(ListOfficerStatistics)
 @api_doc(
 	summary="List officer statistics",
-	description="Per-officer grievances assigned, grievances resolved, average resolution time "
-	+ "in hours and resolution rate (percent), for L1 and L2 officers staffing an active RBAC desk. "
+	description="Per-officer grievances assigned, active (not Rejected/Resolved/Closed), resolved, "
+	+ "average resolution time in hours and resolution rate (percent), for officers staffing an "
+	+ "active RBAC desk at any active role level (L1, L2, L3, L4, ...). "
 	+ "Computed live from Grievance on every call. Assigned counts grievances currently "
-	+ "assigned to the officer, scoped to the department when one is given. Resolved counts those at Resolved or Closed. Average resolution time "
-	+ "runs from creation to resolution and is null until the officer has resolved a case.",
+	+ "assigned to the officer, scoped to the department when one is given. Resolved counts those "
+	+ "at Resolved or Closed. Average resolution time runs from creation to resolution and is null "
+	+ "until the officer has resolved a case.",
 	tags=["Administration"],
 	response_model=OfficerStatisticsListData,
 )
@@ -76,7 +77,7 @@ def list_officer_statistics(
 	page_size: int | str = 20,
 	**kwargs,
 ):
-	"""Page of officer statistics, filterable by level (L1/L2) and department."""
+	"""Page of officer statistics, filterable by active role level (e.g. L1..L4 or role code) and department."""
 	params = PageParams(page=page, page_size=page_size)
 	department = resolve_department(department) if department else None
 	officers, total = service.list_officers(

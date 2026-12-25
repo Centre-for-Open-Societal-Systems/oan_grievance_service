@@ -307,6 +307,15 @@ global:
 # names. Values are templates, so hosts can follow global.baseDomain. Empty: no Job, and the rows the seed
 # loaded stay as they are. An environment that changes one entry repeats the whole list, as Helm replaces
 # lists. The same login options as A2C (oan_a2c helm/oan-a2c-service/values.yaml).
+# The integration admin: the Desk user that holds only `Grievance Integration Admin`, created by the
+# site settings Job if missing. Its password is generated into Secret <release>-integration-admin (key
+# `password`), unless existingSecret names your own. Empty email: integration-admin@grievance.oan.internal.
+# The Job never changes the password or email of an existing user.
+integrationAdmin:
+  username: integration-admin
+  email: ""
+  existingSecret: ""
+
 siteSettingsJob:
   backoffLimit: 3
   ttlSecondsAfterFinished: 86400
