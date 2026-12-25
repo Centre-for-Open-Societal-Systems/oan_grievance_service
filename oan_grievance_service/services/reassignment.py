@@ -22,7 +22,12 @@ from oan_grievance_service.grievance_access_control.doctype.grievance_rbac_assig
 from oan_grievance_service.grievance_masters.doctype.grievance_role_level.grievance_role_level import (
 	GrievanceRoleLevel,
 )
-from oan_grievance_service.permissions import is_department_head, is_unrestricted, oversees_officer
+from oan_grievance_service.permissions import (
+	can_take_case,
+	is_department_head,
+	is_unrestricted,
+	oversees_officer,
+)
 from oan_grievance_service.services import audit, notifications
 from oan_grievance_service.services import constants as C
 from oan_grievance_service.services.routing import (
@@ -406,6 +411,12 @@ def resolve(grievance, department=None, officer=None, actor=None, category=None,
 					frappe.ValidationError,
 					title=_("Invalid Officer"),
 				)
+		if officer != grievance.assigned_to and not can_take_case(officer):
+			frappe.throw(
+				_("Invalid Officer: {0} is on leave or inactive.").format(officer),
+				frappe.ValidationError,
+				title=_("Invalid Officer"),
+			)
 		if sensitive and is_kebele_level_officer(officer):
 			frappe.throw(
 				_("A sensitive case cannot be assigned to a Kebele-level officer."),
@@ -492,6 +503,13 @@ def validate(grievance, request):
 	if grievance.assigned_to and not proposed_officer:
 		frappe.throw(
 			_("Cannot clear assigned officer on an assigned grievance."),
+			frappe.ValidationError,
+			title=_("Invalid Officer"),
+		)
+
+	if proposed_officer and proposed_officer != grievance.assigned_to and not can_take_case(proposed_officer):
+		frappe.throw(
+			_("Invalid Officer: {0} is on leave or inactive.").format(proposed_officer),
 			frappe.ValidationError,
 			title=_("Invalid Officer"),
 		)
