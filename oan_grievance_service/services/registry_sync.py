@@ -34,8 +34,6 @@ LOGIN_OPTION = "agent"
 PAGE_SIZE = 100
 TIMEOUT_SECONDS = 10
 JOB_TIMEOUT_SECONDS = 3600
-# When the last clean run started; records approved after it are read again.
-SINCE_KEY = "grievance_registry_sync_since"
 # A role holder who could not be seated is tried again after a day, or when their record changes.
 SKIP_KEY = "grievance_registry_sync_skip:"
 SKIP_SECONDS = 24 * 60 * 60
@@ -153,7 +151,7 @@ def sync() -> None:
 		oplog.log_error(title="oan_grievance_service: registry sync", message="no role holders found")
 		return
 
-	changed = _changed(keycloak, conf, frappe.db.get_global(SINCE_KEY))
+	changed = _changed(keycloak, conf, frappe.db.get_global(registry_onboarding.SINCE_KEY))
 	rows = {}
 	for row in frappe.get_all(registry_onboarding.ROW, fields=["user", "active"]):
 		rows.setdefault(row.user, []).append(row)
@@ -179,7 +177,7 @@ def sync() -> None:
 			clean &= _one(username, _check_gone, keycloak, service, username, user)
 
 	if clean:
-		frappe.db.set_global(SINCE_KEY, started)
+		frappe.db.set_global(registry_onboarding.SINCE_KEY, started)
 
 
 def _changed(keycloak: Keycloak, conf, since: str | None) -> set[str] | None:

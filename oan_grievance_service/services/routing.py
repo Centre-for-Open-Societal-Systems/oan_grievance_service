@@ -27,18 +27,6 @@ MATCH_FIELDS = (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class OfficerCandidate:
-	user: str
-	officer_doc: Any
-	open_count: int
-	max_cap: int = 0
-
-	@property
-	def is_at_capacity(self) -> bool:
-		return self.max_cap > 0 and self.open_count >= self.max_cap
-
-
 def _extract_case_area_bounds(grievance):
 	case_area = (
 		grievance.get("administrative_area")
@@ -429,8 +417,6 @@ def pick_officer_by_strategy(
 		return winner.user
 
 	elif strategy == "Least Loaded":
-		from oan_grievance_service.grievance_access_control.positions import max_open_cases_for
-
 		users = [o.user for o in active_officers if o.user]
 		counts = {}
 		if users:
@@ -445,18 +431,7 @@ def pick_officer_by_strategy(
 			)
 			counts = {r.assigned_to: r.open_count for r in rows}
 
-		candidates = [
-			OfficerCandidate(
-				user=o.user,
-				officer_doc=o,
-				open_count=counts.get(o.user, 0),
-				max_cap=getattr(o, "max_open_cases", 0) or max_open_cases_for(o.user),
-			)
-			for o in active_officers
-		]
-
-		candidates.sort(key=lambda c: (1 if c.is_at_capacity else 0, c.open_count))
-		return candidates[0].user
+		return min(active_officers, key=lambda o: counts.get(o.user, 0)).user
 
 	else:
 		active_officers.sort(key=lambda o: -int(getattr(o, "is_primary", 0) or 0))

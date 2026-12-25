@@ -7,7 +7,7 @@ Being in a register is not enough. All of these must hold:
 
 - Grievance Settings has "Onboard Officers from the Registry" on,
 - their sign-in grants the Grievance Officer role,
-- an active desk lists their designation under "Registry Designations".
+- an active desk lists a position carrying their registry codes.
 
 A registry officer's desk rows follow their record (registry_sync): a row added by hand for
 them is switched off again. The registry says who the person is and where they work; the desk
@@ -27,8 +27,10 @@ from oan_grievance_service.services.resolvers import resolve_administrative_area
 
 DESK = "Grievance RBAC Assignment"
 ROW = "Grievance RBAC Assignment Officer"
-MAPPING = "Grievance Desk Designation"
+DESK_POSITION = "Grievance Desk Position"
 POSITION = "Grievance Officer Position"
+# When the registry sync last ran cleanly; records approved after it are read again.
+SINCE_KEY = "grievance_registry_sync_since"
 
 
 def onboard_on_login(user: str, principal: dict, login_option: str) -> bool:
@@ -160,35 +162,65 @@ def _reroute(user: str, desks: list[str]) -> None:
 
 
 def _matching_rows(profile: da_profile.Profile, principal: dict) -> list:
-	"""The desk mappings for this person's designation.
+	"""(desk, position) rows for this person: a position carrying their codes, on an active desk.
 
-	A mapping matches when each code it names (department, specialisation) is the person's, and
-	the mappings naming the most codes win. When a client role is named like one of their
-	positions, that position is chosen.
+	A position naming their specialisation beats one naming none. When the registry department is
+	listed on a grievance department, only that department's desks count, and desks without one;
+	an unlisted code narrows nothing. When a client role is named like one of the positions, that
+	position is chosen.
 	"""
-	rows = frappe.get_all(
-		MAPPING,
-		filters={"parenttype": DESK, "designation": profile.position},
-		fields=["parent", "position", "registry_department", "specialisation"],
-	)
-	active_desks = set(frappe.get_all(DESK, filters={"active": 1}, pluck="name"))
-	titles = dict(
-		frappe.get_all(POSITION, filters={"active": 1}, fields=["name", "position_title"], as_list=True)
-	)
-	rows = [row for row in rows if row.parent in active_desks and row.position in titles]
+	positions = {
+		position.name: position
+		for position in frappe.get_all(
+			POSITION,
+			filters={"registry_designation": profile.position, "active": 1},
+			fields=["name", "position_title", "specialisation"],
+		)
+		if not position.specialisation or position.specialisation == profile.specialisation
+	}
+	if not positions:
+		return []
+	specific = {name: p for name, p in positions.items() if p.specialisation}
+	positions = specific or positions
 
+	listed = frappe.get_all(
+		DESK_POSITION,
+		filters={"parenttype": DESK, "position": ("in", list(positions))},
+		fields=["parent", "position"],
+	)
+	desks = dict(
+		frappe.get_all(DESK, filters={"active": 1}, fields=["name", "department_scope"], as_list=True)
+	)
+	departments = _departments_of(profile.department)
 	rows = [
 		row
-		for row in rows
-		if (not row.registry_department or row.registry_department == profile.department)
-		and (not row.specialisation or row.specialisation == profile.specialisation)
+		for row in listed
+		if row.parent in desks
+		and (not departments or not desks[row.parent] or desks[row.parent] in departments)
 	]
-	named = lambda row: bool(row.registry_department) + bool(row.specialisation)  # noqa: E731
-	most = max((named(row) for row in rows), default=0)
-	rows = [row for row in rows if named(row) == most]
 
 	roles = {role for held in (principal.get("client_roles") or {}).values() for role in held or []}
-	return [row for row in rows if titles[row.position] in roles] or rows
+	return [row for row in rows if positions[row.position].position_title in roles] or rows
+
+
+def _departments_of(code: str) -> set[str]:
+	"""The grievance departments listing the registry department `code`."""
+	if not code:
+		return set()
+	return {
+		department.name
+		for department in frappe.get_all(
+			"Grievance Department",
+			filters={"registry_codes": ("is", "set")},
+			fields=["name", "registry_codes"],
+		)
+		if code in department.registry_codes.split()
+	}
+
+
+def recheck_everyone() -> None:
+	"""The next registry sync places everyone again: what maps them to desks has changed."""
+	frappe.db.set_global(SINCE_KEY, None)
 
 
 def _log(what: str, user: str, detail: str) -> None:

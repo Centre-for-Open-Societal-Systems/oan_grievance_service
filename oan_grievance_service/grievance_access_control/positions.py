@@ -26,7 +26,6 @@ def _held(user_filter, active_only: bool) -> list[dict]:
 			R.user,
 			R.administrative_area,
 			R.active,
-			R.max_open_cases,
 			R.on_leave,
 			R.role_level,
 			P.designation,
@@ -148,12 +147,3 @@ def clear_position_cache(user: str | None = None) -> None:
 def is_officer_on_leave(user: str) -> bool:
 	"""Whether any of `user`'s active desk rows marks them on leave."""
 	return any(row.get("on_leave") for row in positions_of(user))
-
-
-def max_open_cases_for(user: str) -> int:
-	"""Return the capacity cap for `user` across their active desk rows (0 = uncapped)."""
-	if not user:
-		return 0
-	positions = positions_of(user)
-	caps = [pos.get("max_open_cases") or 0 for pos in positions if pos.get("max_open_cases")]
-	return max(caps) if caps else 0
