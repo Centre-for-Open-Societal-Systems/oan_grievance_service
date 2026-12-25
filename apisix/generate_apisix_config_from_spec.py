@@ -13,6 +13,7 @@ Usage:
 
 import copy
 import os
+import re
 from pathlib import Path
 
 from oan_auth_service import gateway_apisix as gw
@@ -198,6 +199,33 @@ def add_ivr_webhook_auth(doc):
 	doc["consumers"] = [*doc.get("consumers", []), gw.shared_consumer(gw.IVR_VENDOR_CONSUMER, APP)]
 
 
+# Routes that take files get a larger body cap than the rest: 5 files of 5 MB
+# (attachment.MAX_FILES_PER_UPLOAD, grievance_attachment.MAX_SIZE_BYTES) plus multipart overhead.
+UPLOAD_MAX_BODY_BYTES = 27 * 1024 * 1024
+
+
+def upload_uris(public):
+	"""The gateway URIs of the operations that accept multipart files."""
+	return {
+		re.sub(r"\{([^}]+)\}", r":\1", path)
+		for path, operations in public["paths"].items()
+		for operation in operations.values()
+		if isinstance(operation, dict)
+		and "multipart/form-data" in operation.get("requestBody", {}).get("content", {})
+	}
+
+
+def add_upload_body_limit(doc, uris):
+	for route in doc["services"][0]["routes"]:
+		if "POST" in route["methods"] and uris.intersection(route["uris"]):
+			route["plugins"]["client-control"] = {"max_body_size": UPLOAD_MAX_BODY_BYTES}
+
+
+def customize_document(doc, uris):
+	add_ivr_webhook_auth(doc)
+	add_upload_body_limit(doc, uris)
+
+
 def main():
 	internal = gw.load_spec(INTERNAL_SPEC_PATH)
 	public = gw.load_spec(SPEC_PATH)
@@ -211,7 +239,7 @@ def main():
 		gateway_dir=SCRIPT_DIR,
 		title="OAN Grievance Service",
 		extra_services=[socket_service()],
-		customize_document=add_ivr_webhook_auth,
+		customize_document=lambda doc: customize_document(doc, upload_uris(public)),
 		gateway_jwt=GATEWAY_JWT,
 		helm_values=HELM_VALUES,
 		helm_required=HELM_REQUIRED,

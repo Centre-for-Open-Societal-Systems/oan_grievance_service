@@ -8818,7 +8818,7 @@ paths:
       tags:
       - Webhooks
       summary: File a grievance for an IVR caller from their phone number
-      description: 'Send JSON, or multipart/form-data to attach the call''s audio (MP3, up to 10 MB).
+      description: 'Send JSON, or multipart/form-data to attach the call''s audio (MP3, up to 5 MB).
 
 
         Files the call under the default category and type, on the IVR Helpline channel, for an

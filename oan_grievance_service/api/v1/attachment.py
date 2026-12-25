@@ -4,7 +4,7 @@
 """Supporting document upload and retrieval for a grievance.
 
 The prototype's evidence panel -- "Attach photos, voice recordings, or documents,
-Max 10 MB, JPG PNG PDF MP3" -- is the whole contract, and the backend holds every
+Max 5 MB, JPG PNG PDF MP3" -- is the whole contract, and the backend holds every
 part of it rather than trusting the client for any of it.
 
 An upload is not stored and then checked. It is checked and then stored:
@@ -164,6 +164,9 @@ farmer_route = prefixed("/api/v1/farmers")
 # A grievance is evidence, not a file share. The prototype shows a small panel, and
 # an unbounded one is a denial-of-service surface on a public intake form.
 MAX_ATTACHMENTS_PER_CASE = 10
+# One request (a submission, reply or upload) carries at most this many files. With the per-file
+# limit it bounds a request at 25 MB, which the gateway's client-control allows for.
+MAX_FILES_PER_UPLOAD = 5
 
 grievance_route = prefixed("/api/v1/grievances")
 
@@ -183,6 +186,16 @@ def check_attachment_limit(case_name: str | None, adding: int):
 	if existing + adding > MAX_ATTACHMENTS_PER_CASE:
 		frappe.throw(
 			_("A grievance may carry at most {0} attachments.").format(MAX_ATTACHMENTS_PER_CASE),
+			frappe.ValidationError,
+			title=_("Too Many Files"),
+		)
+
+
+def check_upload_count(count: int):
+	"""Refuse more than MAX_FILES_PER_UPLOAD files at once."""
+	if count > MAX_FILES_PER_UPLOAD:
+		frappe.throw(
+			_("Attach at most {0} files at a time.").format(MAX_FILES_PER_UPLOAD),
 			frappe.ValidationError,
 			title=_("Too Many Files"),
 		)
@@ -218,6 +231,7 @@ def prepare_uploads(case_name: str | None, known_checksums=()) -> list[dict]:
 		return []
 	uploads = get_uploaded_files()
 	known = {checksum for checksum in known_checksums if checksum}
+	check_upload_count(len(uploads) + len(known))
 	check_attachment_limit(case_name, len(uploads) + len(known))
 	on_case = (
 		set(frappe.get_all("Grievance Attachment", filters={"grievance": case_name}, pluck="checksum_sha256"))
@@ -408,10 +422,8 @@ class SubmitDocumentsRequest(BaseModel):
 			raise ValueError(msg) from exc
 		if not uploads:
 			raise ValueError(_("At least one document file must be attached."))
-		if len(uploads) > MAX_ATTACHMENTS_PER_CASE:
-			raise ValueError(
-				_("A grievance may carry at most {0} attachments.").format(MAX_ATTACHMENTS_PER_CASE)
-			)
+		if len(uploads) > MAX_FILES_PER_UPLOAD:
+			raise ValueError(_("Attach at most {0} files at a time.").format(MAX_FILES_PER_UPLOAD))
 		# The identifier may be a ticket number, so count against the resolved case name.
 		case_name = _resolve_case_name(case_id) or case_id
 		existing_count = frappe.db.count("Grievance Attachment", {"grievance": case_name})
