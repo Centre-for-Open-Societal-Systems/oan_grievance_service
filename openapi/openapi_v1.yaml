@@ -5761,7 +5761,8 @@ paths:
         (default false) the department is created too, refused when it already exists. reports_to is an
         L2 officer and is only for an L1. The email must already have a login; an unknown email is a 404.
         The login keeps its own password and roles and is given the officer or review role; a System Manager
-        or Administrator is never managed here.'
+        or Administrator is never managed here. With keycloak_id the person''s Keycloak account, which
+        must already hold the role, is linked and placed; nothing is written to Keycloak.'
       operationId: post_api_v1_officers
       responses:
         '200':
@@ -5819,10 +5820,15 @@ paths:
       tags:
       - Administration
       summary: List accounts that can be made officers
-      description: Enabled logins that hold the Officer (or, for role Reviewer, the Review Officer) role
+      description: 'Enabled logins that hold the Officer (or, for role Reviewer, the Review Officer) role
         but are on no desk, so hold no position yet. Place one with POST /api/v1/officers. An identity-provider
         login shows up here once the provider has granted the role. q matches name or email. System Manager
-        and Administrator accounts are never listed.
+        and Administrator accounts are never listed. With include_keycloak, enabled Keycloak users who
+        hold the role on this app''s client (at the top level, Desk Head too) and match q (username, name
+        or email, up to 20) come first, and identity-provider accounts without it are left out; officer_role
+        is set for one who is already an officer or reviewer, and keycloak_error says why Keycloak could
+        not be searched. With keycloak_id, only that user is returned, with registry_status and prefill:
+        designation, department, area per level, reports_to and phone from the Staff register.'
       operationId: get_api_v1_officers_candidates
       responses:
         '200':
@@ -5886,6 +5892,29 @@ paths:
           maximum: 200
           minimum: 1
           type: integer
+      - name: level
+        in: query
+        required: false
+        schema:
+          type: string
+          default: null
+          nullable: true
+        description: The level being added; narrows the Keycloak users
+      - name: include_keycloak
+        in: query
+        required: false
+        schema:
+          default: false
+          type: boolean
+        description: Also search Keycloak for q (2 characters or more)
+      - name: keycloak_id
+        in: query
+        required: false
+        schema:
+          type: string
+          default: null
+          nullable: true
+        description: Return this Keycloak user only, with their Staff register prefill
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer.officer_candidates
       x-gateway-tier: officer-core
       x-required-permissions:
@@ -11959,11 +11988,84 @@ components:
           nullable: true
         delegated:
           type: boolean
+        source:
+          enum:
+          - keycloak
+          - grievance
+          type: string
+          default: null
+          nullable: true
+        keycloak_id:
+          type: string
+          default: null
+          nullable: true
+        officer_role:
+          enum:
+          - Officer
+          - Reviewer
+          type: string
+          default: null
+          nullable: true
+        registry_status:
+          enum:
+          - found
+          - not_found
+          - unavailable
+          type: string
+          default: null
+          nullable: true
+        prefill:
+          allOf:
+          - $ref: '#/components/schemas/OfficerPrefill'
+          default: null
+          nullable: true
       required:
       - name
       - full_name
       - email
       - delegated
+      type: object
+    OfficerPrefill:
+      properties:
+        phone:
+          type: string
+        designation:
+          type: string
+          default: null
+          nullable: true
+        department:
+          type: string
+          default: null
+          nullable: true
+        areas:
+          additionalProperties:
+            $ref: '#/components/schemas/PrefillArea'
+          type: object
+        reports_to:
+          type: string
+          default: null
+          nullable: true
+        unmatched:
+          additionalProperties:
+            type: string
+          type: object
+      required:
+      - phone
+      - areas
+      - unmatched
+      type: object
+    PrefillArea:
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        path_code:
+          type: string
+      required:
+      - id
+      - name
+      - path_code
       type: object
     OfficerCandidateData:
       properties:
@@ -11971,6 +12073,10 @@ components:
           items:
             $ref: '#/components/schemas/OfficerCandidate'
           type: array
+        keycloak_error:
+          type: string
+          default: null
+          nullable: true
       required:
       - candidates
       type: object
@@ -13421,6 +13527,13 @@ components:
           default: false
           description: 'Department head (L3) only: create the department; refused when it already exists'
           type: boolean
+        keycloak_id:
+          minLength: 1
+          type: string
+          default: null
+          description: The Keycloak user picked from GET /officers/candidates, who must hold the officer
+            role there. Their sign-in account is linked and its email is used instead of `email`
+          nullable: true
       required:
       - full_name
       - email
