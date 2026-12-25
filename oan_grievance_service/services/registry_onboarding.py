@@ -8,17 +8,22 @@ Being in a register is not enough. All of these must hold:
 - Grievance Settings has "Onboard Officers from the Registry" on,
 - their sign-in grants the Grievance Officer role,
 - an active desk lists their designation under "Registry Designations",
-- they hold no desk row yet. A row an admin added, moved or switched off is never touched.
+- no desk row of theirs was added by hand.
 
-The registry says who the person is and where they work; the desk says what they handle.
+Rows added here are marked "From Registry" and follow the record from then on (registry_sync).
+An admin unticks the mark to manage a row by hand. The registry says who the person is and
+where they work; the desk says what they handle.
 """
 
 import frappe
 from oan_auth_service.api import operational_log as oplog
 
 from oan_grievance_service.grievance_access_control.positions import clear_position_cache
+from oan_grievance_service.grievance_management.doctype.grievance_timeline.grievance_timeline import (
+	GrievanceTimeline,
+)
 from oan_grievance_service.services import constants as C
-from oan_grievance_service.services import da_profile
+from oan_grievance_service.services import da_profile, notifications, routing, sla
 from oan_grievance_service.services.resolvers import resolve_administrative_area
 
 DESK = "Grievance RBAC Assignment"
@@ -41,7 +46,8 @@ def onboard_on_login(user: str, principal: dict, login_option: str) -> bool:
 
 	frappe.db.savepoint("registry_onboarding")
 	try:
-		return _seat(user, principal)
+		profile = da_profile.profile_of_principal(principal)
+		return bool(profile) and seat(user, profile, principal)
 	except Exception:
 		frappe.db.rollback(save_point="registry_onboarding")
 		frappe.clear_messages()
@@ -49,18 +55,44 @@ def onboard_on_login(user: str, principal: dict, login_option: str) -> bool:
 		return False
 
 
-def _seat(user: str, principal: dict) -> bool:
-	profile = da_profile.profile_of_principal(principal)
-	if not profile or not profile.active or not profile.position:
+def seat(user: str, profile: da_profile.Profile, principal: dict) -> bool:
+	"""Make the user's From Registry rows match their record. Shared with registry_sync.
+
+	Returns whether a row changed. Rows added by hand mean an admin manages this officer.
+	"""
+	rows = _rows(user)
+	if any(not row.from_registry for row in rows):
 		return False
+	wanted = _wanted(user, profile, principal)
+	return wanted is not None and _apply(user, rows, wanted)
+
+
+def unseat(user: str) -> bool:
+	"""Switch off the user's From Registry rows: their account or role is gone."""
+	return _apply(user, [row for row in _rows(user) if row.from_registry], {})
+
+
+def _rows(user: str) -> list:
+	return frappe.get_all(
+		ROW,
+		filters={"user": user, "parenttype": DESK},
+		fields=["name", "parent", "position", "administrative_area", "active", "from_registry"],
+	)
+
+
+def _wanted(user: str, profile: da_profile.Profile, principal: dict) -> dict | None:
+	"""{desk: (position, area)} for the record, or None when it cannot be decided (logged)."""
+	if not profile.active or not profile.position:
+		return {}
 
 	matches = _matching_rows(profile, principal)
 	positions = {row.position for row in matches}
-	if len(positions) != 1:
-		if positions:
-			# For example a Subject Matter Specialist who could be Crop or Livestock.
-			_log("ambiguous position", user, f"{profile.position}: {sorted(positions)}")
-		return False
+	if not positions:
+		return {}
+	if len(positions) > 1:
+		# For example a Subject Matter Specialist who could be Crop or Livestock.
+		_log("ambiguous position", user, f"{profile.position}: {sorted(positions)}")
+		return None
 
 	area = None
 	location = profile.location
@@ -70,17 +102,66 @@ def _seat(user: str, principal: dict) -> bool:
 		if not area:
 			# A blank area means "everywhere", so an unknown code must not become one.
 			_log("unknown area", user, code)
-			return False
+			return None
 
-	for desk_name in sorted({row.parent for row in matches}):
+	return {row.parent: (matches[0].position, area) for row in matches}
+
+
+def _apply(user: str, rows: list, wanted: dict) -> bool:
+	"""Add, update and switch off rows until they match `wanted`, then move the open cases."""
+	have = {row.parent: row for row in rows}
+	changed, left = False, []
+	for desk_name in sorted(set(have) | set(wanted)):
+		row, target = have.get(desk_name), wanted.get(desk_name)
+		if target and row and row.active and (row.position, row.administrative_area or None) == target:
+			continue
+		if not target and not (row and row.active):
+			continue
+
 		desk = frappe.get_doc(DESK, desk_name, for_update=True)
-		desk.append(
-			"officers",
-			{"user": user, "position": matches[0].position, "administrative_area": area, "active": 1},
-		)
+		officer = next((o for o in desk.officers if row and o.name == row.name), None)
+		if not officer:
+			officer = desk.append("officers", {"user": user, "from_registry": 1})
+		officer.active = int(bool(target))
+		if target:
+			officer.position, officer.administrative_area = target
+			# Cleared so the desk fills them from the new position.
+			officer.designation = officer.role_level = officer.reports_to = None
 		desk.save(ignore_permissions=True)
-	clear_position_cache(user)
-	return True
+		changed = True
+		if row and row.active:
+			left.append(desk_name)
+
+	if changed:
+		clear_position_cache(user)
+	if left:
+		_reroute(user, left)
+	return changed
+
+
+def _reroute(user: str, desks: list[str]) -> None:
+	"""Route again the open cases the officer held through desks or areas they have left."""
+	names = frappe.get_all(
+		"Grievance",
+		filters={
+			"assigned_to": user,
+			"routing_rule": ("in", desks),
+			"status": ("not in", sla.states_in_category(sla.STOPPED) or [""]),
+		},
+		pluck="name",
+	)
+	for name in names:
+		case = frappe.get_doc("Grievance", name)
+		if not routing.apply_routing(case, commit_status=False) or case.assigned_to == user:
+			_log("case not moved", user, case.ticket_number)
+			continue
+		GrievanceTimeline.record(
+			grievance=name,
+			entry_type="status_change",
+			body=frappe._("Reassigned because the officer's posting changed."),
+			author_type="system",
+		)
+		notifications.queue(case, C.EVENT_ASSIGNED_AUTO)
 
 
 def _matching_rows(profile: da_profile.Profile, principal: dict) -> list:

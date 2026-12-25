@@ -213,11 +213,11 @@ def _fetch(user: str) -> Profile | None:
 	session = _forwarded_session()
 	if not record_id:
 		# A search item carries the DA-ID and name only: open the record it names.
-		hit = _find_by_da_id(session, conf, da_id)
+		hit = find_by_id(session, conf, da_id)
 		record_id = _text(hit.get("internal_record_id")) if hit else ""
 		if not record_id:
 			return None
-	return _read_record(session, conf, _register_of(_claims(), conf), record_id)
+	return read_profile(session, conf, _register_of(_claims(), conf), record_id)
 
 
 def profile_of_principal(principal: dict) -> Profile | None:
@@ -231,7 +231,7 @@ def profile_of_principal(principal: dict) -> Profile | None:
 	conf = settings()
 	if not conf.url:
 		raise RegistryUnavailable("not_configured")
-	return _read_record(_forwarded_session(), conf, _register_of(principal, conf), record_id)
+	return read_profile(_forwarded_session(), conf, _register_of(principal, conf), record_id)
 
 
 def _register_of(claims: dict, conf) -> str:
@@ -239,7 +239,7 @@ def _register_of(claims: dict, conf) -> str:
 	return conf.staff_register_id if username.startswith(STAFF_ID_PREFIX) else conf.register_id
 
 
-def _read_record(session: requests.Session, conf, register_id: str, record_id: str) -> Profile | None:
+def read_profile(session: requests.Session, conf, register_id: str, record_id: str) -> Profile | None:
 	record = _post(
 		session,
 		f"{conf.url}{RECORD_PATH}",
@@ -250,12 +250,29 @@ def _read_record(session: requests.Session, conf, register_id: str, record_id: s
 	return profile_from_record(record)
 
 
-def _find_by_da_id(session: requests.Session, conf, da_id: str) -> dict | None:
+def approved_since(
+	session: requests.Session, conf, register_id: str, since: str, page: int, page_size: int
+) -> list[dict]:
+	"""One page of the register's records approved at or after `since`."""
+	hits = _post(
+		session,
+		f"{conf.url}{SEARCH_PATH}",
+		{"register_id": register_id},
+		pagination={
+			"current_page": page,
+			"page_size": page_size,
+			"filter_by": json.dumps({"last_approved_at": {"gte": since}}),
+		},
+	)
+	return [hit for hit in hits or [] if isinstance(hit, dict)]
+
+
+def find_by_id(session: requests.Session, conf, da_id: str, register_id: str = "") -> dict | None:
 	"""The register item whose DA-ID is exactly `da_id`: the search is a text match."""
 	hits = _post(
 		session,
 		f"{conf.url}{SEARCH_PATH}",
-		{"register_id": conf.register_id},
+		{"register_id": register_id or conf.register_id},
 		pagination={"search_text": da_id},
 	)
 	wanted = da_id.upper()
@@ -346,7 +363,11 @@ def _forwarded_session() -> requests.Session:
 		token = _bearer(request.headers.get("Authorization")) or _cookie(request, iam_tokens.ACCESS_COOKIE)
 	if not token:
 		raise RegistryUnavailable("no_token")
+	return session_for(token)
 
+
+def session_for(token: str) -> requests.Session:
+	"""A Staff API session for `token`."""
 	# The Staff API wants the double-submit pair (the same value as header and cookie) on every POST.
 	csrf = frappe.generate_hash(length=32)
 	session = requests.Session()

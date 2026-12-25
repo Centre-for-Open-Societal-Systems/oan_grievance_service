@@ -105,6 +105,8 @@ doc_events = {
 
 scheduler_events = {
 	"hourly": [
+		# Opt-in: seat officers approved in the registry who have not signed in yet.
+		"oan_grievance_service.services.registry_sync.enqueue",
 		# Reminders, escalation, state timers and stale change requests run on the
 		# grievance_sla queue.
 		"oan_grievance_service.tasks.enqueue_sla_sweeps",
