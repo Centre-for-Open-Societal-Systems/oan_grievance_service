@@ -820,23 +820,10 @@ def rung_on_case(user, grievance):
 
 
 def can_take_escalation(user, grievance):
-	"""Whether `user` may be handed the case now: enabled, not on leave, and, for a sensitive
-	case, not a Kebele-level officer.
-
-	Leave is read from the user's live desk rows (row and desk active, desk within its effective
-	dates), as routing reads the row itself: `positions.is_officer_on_leave` sees only the rows
-	that name a position, and a row on a retired desk says nothing about today.
-	"""
+	"""Whether `user` may be handed the case now (`permissions.can_take_case`)."""
 	from oan_grievance_service import permissions
 
-	if not user or not frappe.db.get_value("User", user, "enabled"):
-		return False
-	rows = query_active_officer_assignments(
-		user=user, fields=lambda c, p, u: [c.on_leave], order_by=None, include_reviewers=True
-	)
-	if any(row.on_leave for row in rows):
-		return False
-	return not (grievance.get("is_sensitive") and permissions.is_kebele_level_officer(user))
+	return permissions.can_take_case(user, bool(grievance.get("is_sensitive")))
 
 
 def available_senior(grievance, user, level=None, passed_over=()):
