@@ -227,9 +227,8 @@ def file_from_ivr(
 		call_time = min(timestamp, now_datetime())
 	submission = record_submission(doc, created_on=call_time)
 	attachments = store_uploads(doc, uploads, timeline_entry=submission.name) if uploads else []
-	# Every call without a description carries the same note, so look-alike scoring would
-	# flag each repeat call from one number.
-	dispatch_filed(doc, flag_duplicates=bool((description or "").strip()))
+	# IVR calls never run duplicate flagging, even when a description is supplied.
+	dispatch_filed(doc, flag_duplicates=False)
 	return doc, submission, attachments
 
 

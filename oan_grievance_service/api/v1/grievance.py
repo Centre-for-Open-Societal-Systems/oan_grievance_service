@@ -138,6 +138,13 @@ class SubmitGrievanceRequest(GrievanceSubmissionPayload):
 		0,
 		description="Send 1 after being told a similar grievance exists, to file this one anyway",
 	)
+	skip_duplicate_check: bool | int | str = Field(
+		0,
+		description=(
+			"Send 1 (or true) to skip duplicate detection for this filing "
+			"(both the pre-submit prompt and background officer flagging); routing still runs"
+		),
+	)
 
 	_blank_farmer_id = field_validator("farmer_id", mode="before")(blank_to_none)
 
@@ -1214,7 +1221,12 @@ def submit(**kwargs):
 		)
 
 	validate_submission_payload(doc.as_dict())
-	repeats = _similar_recent_grievances(doc, confirmed=_parse_flag(kwargs.get("confirm_new")))
+	skip_duplicate_check = bool(_parse_flag(kwargs.get("skip_duplicate_check")))
+	repeats = (
+		[]
+		if skip_duplicate_check
+		else _similar_recent_grievances(doc, confirmed=_parse_flag(kwargs.get("confirm_new")))
+	)
 	if repeats:
 		frappe.response["http_status_code"] = 409
 		return error_response(
@@ -1229,7 +1241,7 @@ def submit(**kwargs):
 
 	submission = intake.record_submission(doc)
 	attachments = store_uploads(doc, prepared, timeline_entry=submission.name) if prepared else []
-	intake.dispatch_filed(doc)
+	intake.dispatch_filed(doc, flag_duplicates=not skip_duplicate_check)
 
 	# A sensitive or anonymous case gives whoever files it the PIN its link opens with. A sensitive case
 	# gives no hint of the desk, and filed on someone's behalf, the filer still gets only the submitter's
