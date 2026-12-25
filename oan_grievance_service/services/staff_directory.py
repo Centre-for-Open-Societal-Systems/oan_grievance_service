@@ -26,7 +26,8 @@ from oan_auth_service.api import iam_tokens, iam_users
 from oan_auth_service.api import operational_log as oplog
 from oan_auth_service.config import settings as auth_settings
 
-from oan_grievance_service.services import da_profile
+from oan_grievance_service.services import account, da_profile
+from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import officer as officer_service
 
 # The Staff register of the registry that also holds the DA register (da-registry, meta_data/zz-staff).
@@ -108,13 +109,19 @@ class _Keycloak:
 			frappe.throw(_("This person was not found in Keycloak."), frappe.DoesNotExistError)
 		return self.call("GET", f"/users/{keycloak_id}")
 
-	def grant_client_role(self, keycloak_id: str, role: str) -> None:
+	def grant_client_roles(self, keycloak_id: str, roles: set[str]) -> None:
 		clients = self.call("GET", "/clients", params={"clientId": self.application})
 		if not clients:
 			raise DirectoryError(_("Keycloak client {0} was not found.").format(self.application))
 		client = clients[0]["id"]
-		found = self.call("GET", f"/clients/{client}/roles/{requests.utils.quote(role, safe='')}")
-		self.call("POST", f"/users/{keycloak_id}/role-mappings/clients/{client}", json=[found])
+		existing = self.call("GET", f"/clients/{client}/roles", params={"max": 1000}) or []
+		found = [role for role in existing if role["name"] in roles]
+		missing = roles - {role["name"] for role in found}
+		if missing:
+			raise DirectoryError(
+				_("Keycloak client {0} has no role {1}.").format(self.application, ", ".join(sorted(missing)))
+			)
+		self.call("POST", f"/users/{keycloak_id}/role-mappings/clients/{client}", json=found)
 
 
 def _attribute(user: dict, *names: str) -> str:
@@ -222,9 +229,13 @@ def ensure_login(keycloak_id: str) -> tuple[str, str]:
 	return user_id, summary["email"]
 
 
-def grant_role(keycloak_id: str, role: str) -> None:
-	"""Give the person the client role, so sign-in keeps the role placed on their User."""
-	_Keycloak().grant_client_role(keycloak_id, role)
+def grant_roles(keycloak_id: str, user_id: str) -> None:
+	"""Give the person, as client roles, the officer roles just placed on their User.
+
+	Sign-in sets a User's roles to what Keycloak grants, so a role only placed here would be lost.
+	"""
+	placed = {C.ROLE_OFFICER, C.ROLE_REVIEW_OFFICER, C.ROLE_DESK_HEAD} & account.user_roles(user_id)
+	_Keycloak().grant_client_roles(keycloak_id, placed)
 
 
 def _registry(token: str):

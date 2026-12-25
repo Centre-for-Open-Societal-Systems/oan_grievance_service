@@ -588,7 +588,7 @@ def create_officer(
 	user_id = service.create(**fields)
 	if keycloak_id:
 		# Last, so a refused officer leaves no role behind; a refusal here rolls the officer back.
-		staff_directory.grant_role(keycloak_id, service.FRAPPE_ROLES[role])
+		staff_directory.grant_roles(keycloak_id, user_id)
 	return success_response(data={"officer": service.record(user_id)}, message=_("{0} created").format(role))
 
 
