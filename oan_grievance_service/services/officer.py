@@ -185,6 +185,7 @@ def create(
 	reports_to: str | None = None,
 	create_department: bool = False,
 	desk_names: list[str] | None = None,
+	user_id: str | None = None,
 ) -> str:
 	"""Make `email` an officer, or a reviewer, on the category desks of `department`.
 
@@ -198,7 +199,8 @@ def create(
 	System Manager or Administrator, who are never managed here.
 	"""
 	_assert_status(role, status)
-	user_id = _login_user(email)
+	# A caller that resolved the account itself (a Keycloak pick) names it; an email may match another.
+	user_id = user_id or login_user(email)
 	existing = role_of(user_id) if user_id else None
 	if existing:
 		message = (
@@ -583,7 +585,7 @@ def _officer_query(*, role, level, department, service_category, region, q, posi
 	return query
 
 
-def _login_user(email: str) -> str | None:
+def login_user(email: str) -> str | None:
 	"""The User id of the login that signs in with `email`: its login email, else its id."""
 	email = email.strip()
 	if _has_login_email():
@@ -1066,7 +1068,7 @@ def scope_create(caller: str, fields: dict) -> dict:
 		frappe.throw(_("A desk head can only create subordinate officers."), frappe.PermissionError)
 	if fields.get("create_department"):
 		frappe.throw(_("A desk head cannot create departments."), frappe.PermissionError)
-	_assert_not_admin(_login_user(fields["email"]) or fields["email"])
+	_assert_not_admin(login_user(fields["email"]) or fields["email"])
 	records = _narrow(_head_records(caller), fields.get("department"), fields.get("service_categories"))
 	return {
 		**fields,

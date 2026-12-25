@@ -46,6 +46,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, PersonName, blank_to_none
 from oan_grievance_service.permissions import is_unrestricted
 from oan_grievance_service.services import officer as service
+from oan_grievance_service.services import staff_directory
 
 route = prefixed("/api/v1/officers")
 
@@ -160,6 +161,11 @@ class CreateOfficer(Body):
 	create_department: bool = Field(
 		False,
 		description="Department head (L3) only: create the department; refused when it already exists",
+	)
+	keycloak_id: NonBlank | None = Field(
+		None,
+		description="The Keycloak user picked from GET /officers/directory. Their login is created if "
+		+ "missing, its email is used instead of `email`, and they are given the officer role in Keycloak",
 	)
 
 	_email = field_validator("email")(normalize_email)
@@ -367,6 +373,92 @@ def officer_candidates(role: str = "Officer", q: str | None = None, limit: int |
 	)
 
 
+class DirectoryQuery(Body):
+	q: NonBlank = Field(min_length=2, max_length=100)
+
+
+class DirectoryUserRef(Body):
+	keycloak_id: NonBlank
+
+
+class DirectoryUser(BaseModel):
+	keycloak_id: str
+	username: str
+	full_name: str
+	email: str
+	phone: str
+	officer_role: Role | None = None
+
+
+class DirectoryData(BaseModel):
+	users: list[DirectoryUser]
+
+
+class PrefillArea(BaseModel):
+	id: str
+	name: str
+	path_code: str
+
+
+class OfficerPrefill(BaseModel):
+	full_name: str
+	phone: str
+	designation: str | None = None
+	department: str | None = None
+	areas: dict[str, PrefillArea]
+	reports_to: str | None = None
+	unmatched: dict[str, str]
+
+
+class DirectoryPrefillData(BaseModel):
+	user: DirectoryUser
+	registry_status: Literal["found", "not_found", "unavailable"]
+	prefill: OfficerPrefill | None = None
+
+
+# Registered before `/<officer>` so the dynamic route never captures "directory".
+@route("/directory", methods=("GET",), summary="Search Keycloak users", tier="officer-core")
+@handle_api_errors
+@require_permission("Grievance RBAC Assignment", "write")
+@validate_request(DirectoryQuery)
+@api_doc(
+	summary="Search Keycloak users",
+	description="Enabled Keycloak users whose username, name or email matches q (at least 2 "
+	+ "characters), up to 20, read with the service account. officer_role is set for someone who is "
+	+ "already an officer or reviewer. Answers 502 when Keycloak is not set up or cannot be reached.",
+	tags=["Administration"],
+	response_model=DirectoryData,
+)
+def search_directory(q: str, **kwargs):
+	"""Return the Keycloak users matching q."""
+	check_rate_limit(f"rl:officer_directory:{frappe.session.user}", limit=60, seconds=60)
+	return success_response(data={"users": staff_directory.search(q)}, message=_("Users retrieved"))
+
+
+@route(
+	"/directory/<keycloak_id>",
+	methods=("GET",),
+	summary="Get the officer prefill of a Keycloak user",
+	tier="officer-core",
+)
+@handle_api_errors
+@require_permission("Grievance RBAC Assignment", "write")
+@validate_request(DirectoryUserRef)
+@api_doc(
+	summary="Get the officer prefill of a Keycloak user",
+	description="What the Staff register holds about the person, mapped to grievance values: "
+	+ "designation, department, area per level, reports_to and phone. registry_status is not_found "
+	+ "when they are not in the register and unavailable when it cannot be read; prefill is then null. "
+	+ "Values the register has but this service cannot match are listed by name in prefill.unmatched.",
+	tags=["Administration"],
+	response_model=DirectoryPrefillData,
+)
+def directory_prefill(keycloak_id: str, **kwargs):
+	"""Return one Keycloak user with their Staff register prefill."""
+	check_rate_limit(f"rl:officer_directory_prefill:{frappe.session.user}", limit=60, seconds=60)
+	return success_response(data=staff_directory.prefill(keycloak_id), message=_("Prefill retrieved"))
+
+
 # Registered before `/<officer>` so the dynamic route never captures "status-counts".
 @route("/status-counts", methods=("GET",), summary="Count officers by status", tier="officer-core")
 @handle_api_errors
@@ -447,7 +539,8 @@ def get_officer(officer: str, **kwargs):
 	+ "false) the department is created too, refused when it already exists. reports_to is an L2 officer and is only for "
 	+ "an L1. The email must already have a login; an unknown email is a 404. The login keeps its own "
 	+ "password and roles and is given the officer or review role; a System Manager or Administrator "
-	+ "is never managed here.",
+	+ "is never managed here. With keycloak_id the login is created if missing and the role is also "
+	+ "given in Keycloak; if Keycloak refuses, nothing is created.",
 	tags=["Administration"],
 	response_model=OfficerData,
 )
@@ -464,6 +557,7 @@ def create_officer(
 	status: str = "Active",
 	reports_to: str | None = None,
 	create_department: bool = False,
+	keycloak_id: str | None = None,
 	**kwargs,
 ):
 	"""Create an officer, department head or reviewer."""
@@ -488,7 +582,13 @@ def create_officer(
 	if is_unrestricted(caller) and role == "Officer" and not service.is_head(level):
 		if not service_categories:
 			field_errors(CreateOfficer, {"service_categories": "Required for a non-head officer"})
+	if keycloak_id:
+		# After the scope checks, so a refused caller creates no account.
+		fields["user_id"], fields["email"] = staff_directory.ensure_login(keycloak_id)
 	user_id = service.create(**fields)
+	if keycloak_id:
+		# Last, so a refused officer leaves no role behind; a refusal here rolls the officer back.
+		staff_directory.grant_role(keycloak_id, service.FRAPPE_ROLES[role])
 	return success_response(data={"officer": service.record(user_id)}, message=_("{0} created").format(role))
 
 

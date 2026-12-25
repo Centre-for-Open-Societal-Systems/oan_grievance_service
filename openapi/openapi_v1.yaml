@@ -5758,7 +5758,8 @@ paths:
         (default false) the department is created too, refused when it already exists. reports_to is an
         L2 officer and is only for an L1. The email must already have a login; an unknown email is a 404.
         The login keeps its own password and roles and is given the officer or review role; a System Manager
-        or Administrator is never managed here.'
+        or Administrator is never managed here. With keycloak_id the login is created if missing and the
+        role is also given in Keycloak; if Keycloak refuses, nothing is created.'
       operationId: post_api_v1_officers
       responses:
         '200':
@@ -5884,6 +5885,130 @@ paths:
           minimum: 1
           type: integer
       x-legacy-rpc-method: oan_grievance_service.api.v1.officer.officer_candidates
+      x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - write
+      security:
+      - BearerAuth: []
+  /api/v1/officers/directory:
+    get:
+      tags:
+      - Administration
+      summary: Search Keycloak users
+      description: Enabled Keycloak users whose username, name or email matches q (at least 2 characters),
+        up to 20, read with the service account. officer_role is set for someone who is already an officer
+        or reviewer. Answers 502 when Keycloak is not set up or cannot be reached.
+      operationId: get_api_v1_officers_directory
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectoryResponse'
+        '400':
+          description: Validation or Bad Input Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '401':
+          description: Unauthorized / Authentication Required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden / Insufficient Role Scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Resource Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+      parameters:
+      - name: q
+        in: query
+        required: true
+        schema:
+          maxLength: 100
+          minLength: 1
+          type: string
+      x-legacy-rpc-method: oan_grievance_service.api.v1.officer.search_directory
+      x-gateway-tier: officer-core
+      x-required-permissions:
+      - doctype: Grievance RBAC Assignment
+        permissions:
+        - write
+      security:
+      - BearerAuth: []
+  /api/v1/officers/directory/{keycloak_id}:
+    get:
+      tags:
+      - Administration
+      summary: Get the officer prefill of a Keycloak user
+      description: 'What the Staff register holds about the person, mapped to grievance values: designation,
+        department, area per level, reports_to and phone. registry_status is not_found when they are not
+        in the register and unavailable when it cannot be read; prefill is then null. Values the register
+        has but this service cannot match are listed by name in prefill.unmatched.'
+      operationId: get_api_v1_officers_directory_keycloak_id
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectoryPrefillResponse'
+        '400':
+          description: Validation or Bad Input Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '401':
+          description: Unauthorized / Authentication Required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '403':
+          description: Forbidden / Insufficient Role Scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '404':
+          description: Resource Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandardErrorResponse'
+      parameters:
+      - name: keycloak_id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Keycloak Id identifier
+      x-legacy-rpc-method: oan_grievance_service.api.v1.officer.directory_prefill
       x-gateway-tier: officer-core
       x-required-permissions:
       - doctype: Grievance RBAC Assignment
@@ -11971,6 +12096,105 @@ components:
       required:
       - candidates
       type: object
+    DirectoryUser:
+      properties:
+        keycloak_id:
+          type: string
+        username:
+          type: string
+        full_name:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        officer_role:
+          enum:
+          - Officer
+          - Reviewer
+          type: string
+          default: null
+          nullable: true
+      required:
+      - keycloak_id
+      - username
+      - full_name
+      - email
+      - phone
+      type: object
+    DirectoryData:
+      properties:
+        users:
+          items:
+            $ref: '#/components/schemas/DirectoryUser'
+          type: array
+      required:
+      - users
+      type: object
+    OfficerPrefill:
+      properties:
+        full_name:
+          type: string
+        phone:
+          type: string
+        designation:
+          type: string
+          default: null
+          nullable: true
+        department:
+          type: string
+          default: null
+          nullable: true
+        areas:
+          additionalProperties:
+            $ref: '#/components/schemas/PrefillArea'
+          type: object
+        reports_to:
+          type: string
+          default: null
+          nullable: true
+        unmatched:
+          additionalProperties:
+            type: string
+          type: object
+      required:
+      - full_name
+      - phone
+      - areas
+      - unmatched
+      type: object
+    PrefillArea:
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        path_code:
+          type: string
+      required:
+      - id
+      - name
+      - path_code
+      type: object
+    DirectoryPrefillData:
+      properties:
+        user:
+          $ref: '#/components/schemas/DirectoryUser'
+        registry_status:
+          enum:
+          - found
+          - not_found
+          - unavailable
+          type: string
+        prefill:
+          allOf:
+          - $ref: '#/components/schemas/OfficerPrefill'
+          default: null
+          nullable: true
+      required:
+      - user
+      - registry_status
+      type: object
     StatusCounts:
       properties:
         active:
@@ -13418,6 +13642,13 @@ components:
           default: false
           description: 'Department head (L3) only: create the department; refused when it already exists'
           type: boolean
+        keycloak_id:
+          minLength: 1
+          type: string
+          default: null
+          description: The Keycloak user picked from GET /officers/directory. Their login is created if
+            missing, its email is used instead of `email`, and they are given the officer role in Keycloak
+          nullable: true
       required:
       - full_name
       - email
@@ -15305,6 +15536,56 @@ components:
       - status
       - data
       description: OfficerCandidateData response
+    DirectoryResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+          enum:
+          - success
+        message:
+          type: string
+          nullable: true
+          description: Optional response message
+        data:
+          $ref: '#/components/schemas/DirectoryData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+        request_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Tracing correlation ID
+      required:
+      - status
+      - data
+      description: DirectoryData response
+    DirectoryPrefillResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+          enum:
+          - success
+        message:
+          type: string
+          nullable: true
+          description: Optional response message
+        data:
+          $ref: '#/components/schemas/DirectoryPrefillData'
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+        request_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Tracing correlation ID
+      required:
+      - status
+      - data
+      description: DirectoryPrefillData response
     StatusCountsResponse:
       type: object
       properties:
