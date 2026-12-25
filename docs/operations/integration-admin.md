@@ -4,7 +4,7 @@ The site settings Job creates one Desk user that holds only `Grievance Integrati
 
 It can edit: `OAN IAM Service`, `OAN Messaging Settings`, `Grievance Settings`, `Grievance Attachment Settings`.
 
-It can only read: endpoint URLs, the attachment bucket and storage switch, and the IAM fields that decide trusted tokens and roles (`application`, `client_id`, `provider_id`, `default_roles`). It cannot create or delete those records, and has no access to `Email Account`.
+It can only read: endpoint URLs, the attachment bucket and storage switch, and the IAM fields that decide trusted tokens and roles (`application`, `client_id`, `provider_id`, `default_roles`). The guest access settings stay with System Manager. It cannot create or delete those records, and has no access to `Email Account`.
 
 |          |                                                                       |
 | -------- | --------------------------------------------------------------------- |
