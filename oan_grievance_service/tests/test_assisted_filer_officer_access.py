@@ -4,9 +4,9 @@
 """Access rules when an assisted submitter also holds the Grievance Officer role.
 
 A user who filed a grievance on a farmer's behalf (`assisted_by_officer == user`) keeps
-submitter moves on non-sensitive cases, but may take officer actions only when they oversee
-the case, it is not escalated, and it is held on the lowest active rung of
-`GrievanceRoleLevel.get_chain()`.
+submitter moves on non-sensitive cases, but may take officer actions only when they hold
+officer permissions, the case is not escalated, and it is held on the lowest active rung of
+`GrievanceRoleLevel.get_chain()`. They need no desk seat and need not be the assignee.
 """
 
 import inspect
@@ -138,15 +138,33 @@ class TestAssistedFilerOfficerAccess(FrappeTestCase):
 		frappe.set_user(user)
 		return [row["action"] for row in grievance_api._get_available_actions_for_user(case)]
 
+	def test_deskless_filer_allowed_on_a_first_rung_case_assigned_to_someone_else(self):
+		case = self._case(filer=self.deskless_filer, assigned_to=self.other_officer)
+		self.assertTrue(permissions.can_act_as_officer(self.deskless_filer, case))
+		self.assertIn("Resolve", self._available_action_names(case, self.deskless_filer))
+
+		frappe.set_user(self.deskless_filer)
+		inspect.unwrap(grievance_api.action)(
+			ticket_number=case.ticket_number, action="In Progress", reason="Starting review"
+		)
+		case.reload()
+		self.assertEqual(case.workflow_state, C.STATE_IN_PROGRESS)
+
+	def test_filer_without_officer_permissions_is_blocked(self):
+		filer = a_user_with_role(C.ROLE_ASSISTED_SUBMITTER, "af_assisted")
+		case = self._case(filer=filer, assigned_to=self.other_officer)
+		self.assertFalse(permissions.can_act_as_officer(filer, case))
+		self.assertEqual(self._available_action_names(case, filer), [])
+
 	def test_deskless_filer_blocked_from_officer_actions_and_endpoints(self):
-		for state, escalated in (
-			(C.STATE_ASSIGNED, 0),
-			(C.STATE_IN_PROGRESS, 0),
-			(C.STATE_ASSIGNED, 1),
+		for state, assigned_to, escalated in (
+			(C.STATE_ASSIGNED, self.l2_filer, 0),
+			(C.STATE_ASSIGNED, self.other_officer, 1),
+			(C.STATE_IN_PROGRESS, self.other_officer, 1),
 		):
 			case = self._case(
 				filer=self.deskless_filer,
-				assigned_to=self.other_officer,
+				assigned_to=assigned_to,
 				state=state,
 				escalated=escalated,
 			)
@@ -194,6 +212,7 @@ class TestAssistedFilerOfficerAccess(FrappeTestCase):
 			filer=self.deskless_filer,
 			assigned_to=self.other_officer,
 			state=C.STATE_MORE_INFO_NEEDED,
+			escalated=1,
 		)
 		actions = self._available_action_names(case_more_info, self.deskless_filer)
 		self.assertIn("Submitter Reply", actions)

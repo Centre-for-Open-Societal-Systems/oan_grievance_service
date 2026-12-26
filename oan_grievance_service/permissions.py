@@ -510,25 +510,31 @@ def can_act_as_officer(user, doc) -> bool:
 	"""Whether `user` may take officer actions on `doc`.
 
 	Whoever may edit the escalation chain (write on Grievance Role Level) always passes.
-	Anyone else must not be barred from a sensitive case, and must oversee `doc`
-	(assigned to them, or above the assignee on a covering desk). What an officer role
-	may do is left to the Workflow and DocPerms.
+	Anyone else must not be barred from a sensitive case.
 
-	If `user` filed `doc` on someone else's behalf (`assisted_by_officer == user`), the
-	case must also be unescalated and held on the lowest active rung.
+	If `user` filed `doc` on someone else's behalf (`assisted_by_officer == user`), they
+	need officer permissions (create on Grievance Change Request), and the case must be
+	unescalated and held on the lowest active rung. No desk seat or assignment is needed.
+
+	Anyone else must oversee `doc` (assigned to them, or above the assignee on a covering
+	desk).
 	"""
 	user = user or frappe.session.user
 
 	if frappe.has_permission("Grievance Role Level", "write", user=user):
 		return True
 
-	if _barred_from_sensitive(doc, user) or not oversees(user, doc):
+	if _barred_from_sensitive(doc, user):
 		return False
 
 	if doc.get("assisted_by_officer") == user:
-		return not doc.get("escalated") and _is_at_first_rung(doc)
+		return (
+			frappe.has_permission("Grievance Change Request", "create", user=user)
+			and not doc.get("escalated")
+			and _is_at_first_rung(doc)
+		)
 
-	return True
+	return oversees(user, doc)
 
 
 def is_blocked_filer(user, doc) -> bool:
