@@ -211,6 +211,7 @@ class Grievance(Document):
 			self.set_administrative_area_metadata()
 			classification.classify_grievance(self)
 		else:
+			self.guard_self_filed_writes()
 			self.guard_terminal_state()
 			self.guard_filed_fields()
 			self.guard_requestable_fields()
@@ -220,6 +221,23 @@ class Grievance(Document):
 		self.validate_duplicate_link()
 		self.guard_assignee_has_desk()
 		self.record_the_workflow_move()
+
+	def guard_self_filed_writes(self):
+		"""Refuse a generic write (/api/resource, frappe.client, Desk) by a filer who may not
+		act on the case. The app's own paths check the caller first and save with
+		`ignore_permissions`, so submitter actions are not affected.
+		"""
+		if self.flags.ignore_permissions:
+			return
+		from oan_grievance_service import permissions
+
+		# The stored row: the same write must not be able to clear `escalated` first.
+		before = self.get_doc_before_save()
+		if before and permissions.is_blocked_filer(frappe.session.user, before):
+			frappe.throw(
+				_("You do not have permission to perform officer actions on this grievance."),
+				frappe.PermissionError,
+			)
 
 	def validate_duplicate_link(self):
 		"""A Duplicate points at a main ticket that is a different, live case, never a chain."""

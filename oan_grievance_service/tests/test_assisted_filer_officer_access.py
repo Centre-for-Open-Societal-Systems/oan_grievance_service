@@ -9,6 +9,7 @@ are the current assignee, the case is not escalated, and they sit on the lowest 
 rung of `GrievanceRoleLevel.get_chain()`.
 """
 
+import inspect
 from unittest.mock import patch
 
 import frappe
@@ -156,31 +157,35 @@ class TestAssistedFilerOfficerAccess(FrappeTestCase):
 			with self.assertRaises(frappe.PermissionError):
 				grievance_api._assert_can_act_as_officer(case)
 			with self.assertRaises(frappe.PermissionError):
-				grievance_api.action.__wrapped__(
+				inspect.unwrap(grievance_api.action)(
 					ticket_number=case.ticket_number, action="Resolve", reason="Tried self-resolve"
 				)
 			with self.assertRaises(frappe.PermissionError):
-				grievance_api.reassign.__wrapped__(
+				inspect.unwrap(grievance_api.reassign)(
 					ticket_number=case.ticket_number,
 					target_department=self.department,
 					target_officer=self.other_officer,
 				)
 			with self.assertRaises(frappe.PermissionError):
-				grievance_api.confirm_duplicate.__wrapped__(ticket_number=case.ticket_number, note="dup")
+				inspect.unwrap(grievance_api.confirm_duplicate)(ticket_number=case.ticket_number, note="dup")
 			with self.assertRaises(frappe.PermissionError):
-				grievance_api.dismiss_duplicate.__wrapped__(ticket_number=case.ticket_number, note="not dup")
+				inspect.unwrap(grievance_api.dismiss_duplicate)(
+					ticket_number=case.ticket_number, note="not dup"
+				)
 			with self.assertRaises(frappe.PermissionError):
-				grievance_api.external_referral.__wrapped__(ticket_number=case.ticket_number, office="Court")
+				inspect.unwrap(grievance_api.external_referral)(
+					ticket_number=case.ticket_number, office="Court"
+				)
 			with self.assertRaises(frappe.PermissionError):
-				grievance_api.field_visit.__wrapped__(
+				inspect.unwrap(grievance_api.field_visit)(
 					ticket_number=case.ticket_number, visit_date=add_days(today(), 2), place="Kebele Hall"
 				)
 			with self.assertRaises(frappe.PermissionError):
-				grievance_api.defer_sla.__wrapped__(
+				inspect.unwrap(grievance_api.defer_sla)(
 					ticket_number=case.ticket_number, additional_days=2, reason="Delay"
 				)
 			with self.assertRaises(frappe.PermissionError):
-				grievance_api.message.__wrapped__(
+				inspect.unwrap(grievance_api.message)(
 					ticket_number=case.ticket_number, body="Internal note", is_internal=True
 				)
 
@@ -204,7 +209,7 @@ class TestAssistedFilerOfficerAccess(FrappeTestCase):
 		self.assertIn("Close Case", actions_resolved)
 
 		frappe.set_user(self.deskless_filer)
-		resp = grievance_api.action.__wrapped__(
+		resp = inspect.unwrap(grievance_api.action)(
 			ticket_number=case_more_info.ticket_number,
 			action="Submitter Reply",
 			reason="Here is the requested info",
@@ -225,7 +230,7 @@ class TestAssistedFilerOfficerAccess(FrappeTestCase):
 		self.assertIn("Reject", actions)
 
 		frappe.set_user(self.l1_filer)
-		resp = grievance_api.action.__wrapped__(
+		resp = inspect.unwrap(grievance_api.action)(
 			ticket_number=case.ticket_number,
 			action="In Progress",
 			reason="Starting review",
@@ -309,3 +314,36 @@ class TestAssistedFilerOfficerAccess(FrappeTestCase):
 			escalated=1,
 		)
 		self.assertTrue(permissions.can_act_as_officer(self.admin_user, case))
+
+	def test_generic_save_is_refused_for_a_blocked_filer(self):
+		case = self._case(filer=self.l1_filer, assigned_to=self.l1_filer, escalated=1)
+		frappe.set_user(self.l1_filer)
+		doc = frappe.get_doc("Grievance", case.name)
+		# Clearing the flag in the same write does not get past the stored row.
+		doc.escalated = 0
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+
+	def test_generic_save_is_allowed_for_a_first_rung_filer(self):
+		case = self._case(filer=self.l1_filer, assigned_to=self.l1_filer)
+		frappe.set_user(self.l1_filer)
+		frappe.get_doc("Grievance", case.name).save()
+
+	def test_change_requests_are_refused_for_a_blocked_filer(self):
+		case = self._case(filer=self.l2_filer, assigned_to=self.other_officer, escalated=1)
+		request = frappe.get_doc(
+			{
+				"doctype": "Grievance Change Request",
+				"grievance": case.name,
+				"subject": "Reassignment",
+				"reason": "Move the case",
+				"requested_by": self.other_officer,
+				"pending_with": self.l2_filer,
+				"changes": [{"fieldname": "assigned_to", "new_value": self.l1_filer}],
+			}
+		)
+		with self.assertRaises(frappe.PermissionError):
+			request.check_decider(self.l2_filer)
+		frappe.set_user(self.l2_filer)
+		with self.assertRaises(frappe.PermissionError):
+			request.insert()

@@ -537,6 +537,15 @@ def can_act_as_officer(user, doc) -> bool:
 	return True
 
 
+def is_blocked_filer(user, doc) -> bool:
+	"""Whether `user` is an officer who filed `doc` for someone else and may not act on it now."""
+	return (
+		doc.get("assisted_by_officer") == user
+		and ROLE_OFFICER in frappe.get_roles(user)
+		and not can_act_as_officer(user, doc)
+	)
+
+
 def officer_write_check(user=None):
 	"""A test for "may this user act on this case row", with the desk teams read once.
 
