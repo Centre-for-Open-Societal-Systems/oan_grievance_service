@@ -113,6 +113,8 @@ def get_department_officers(
 	exclude_user: str | None = None,
 	exclude_role_levels: set[str] | frozenset[str] | None = None,
 	sensitive: bool = False,
+	grievance_type: str | None = None,
+	case=None,
 ) -> list[dict]:
 	"""Retrieve active officers assigned to a department, optionally filtered by category/area.
 
@@ -121,7 +123,13 @@ def get_department_officers(
 	`exclude_user` (the caller) is left out, so nobody is offered themselves. An officer
 	whose matching desk rows are all on one of `exclude_role_levels` is left out too, as is
 	anyone who cannot be handed a case now (`permissions.can_take_case`): disabled, on leave
-	or, when `sensitive`, a Kebele-level officer.
+	or, when `sensitive`, a Kebele-level officer. With `grievance_type`, desk rows scoped to
+	another type do not count.
+
+	With `case`, the grievance being reassigned, only the officers one step from its current
+	level are listed: those on the nearest rung above it and on the nearest rung below it
+	that has an eligible officer. A case raised in a Kebele counts only Kebele seats on the
+	first rung, and whoever filed it for someone else counts only there, before escalation.
 	"""
 	if not department and not service_category:
 		return []
@@ -129,8 +137,12 @@ def get_department_officers(
 	from oan_grievance_service.grievance_access_control.doctype.grievance_rbac_assignment.grievance_rbac_assignment import (
 		query_active_officer_assignments,
 	)
+	from oan_grievance_service.grievance_masters.doctype.grievance_role_level.grievance_role_level import (
+		GrievanceRoleLevel,
+	)
 	from oan_grievance_service.permissions import can_take_case
 	from oan_grievance_service.services.resolvers import resolve_administrative_area
+	from oan_grievance_service.services.sla import rung_on_case
 
 	resolved_area = (
 		(resolve_administrative_area(administrative_area) or administrative_area)
@@ -149,21 +161,60 @@ def get_department_officers(
 			c.role_level,
 			c.is_primary,
 			c.administrative_area.as_("administrative_area_scope"),
+			p.grievance_type_scope,
 		],
 		order_by=lambda c, p, u: [(c.is_primary, Order.desc), (u.full_name, Order.asc), (c.user, Order.asc)],
 	)
 
+	chain = GrievanceRoleLevel.get_chain() if case else []
+	rank = {rung.name: index for index, rung in enumerate(chain)}
+	# The rows are already limited to seats covering the area, so a Kebele seat is its own.
+	kebele_seats = None
+	if (
+		chain
+		and frappe.db.get_value("Grievance Administrative Area", case.administrative_area, "level_name")
+		in C.KEBELE_AND_BELOW_LEVELS
+	):
+		kebele_seats = set(
+			frappe.get_all(
+				"Grievance Administrative Area",
+				filters={"level_name": ["in", list(C.KEBELE_AND_BELOW_LEVELS)]},
+				pluck="name",
+			)
+		)
+
 	unique = {}
 	for off in officers:
-		if off["user_id"] in unique or off["user_id"] == exclude_user:
+		user, role_level = off["user_id"], off.get("role_level")
+		seat = off.pop("administrative_area_scope", None)
+		type_scope = off.pop("grievance_type_scope", None)
+		if user == exclude_user or (exclude_role_levels and role_level in exclude_role_levels):
 			continue
-		if exclude_role_levels and off.get("role_level") in exclude_role_levels:
+		if grievance_type and type_scope and type_scope != grievance_type:
 			continue
-		off.pop("administrative_area_scope", None)
+		if chain:
+			first_rung = role_level == chain[0].name
+			if first_rung and kebele_seats is not None and seat not in kebele_seats:
+				continue
+			if user == case.assisted_by_officer and (case.escalated or not first_rung):
+				continue
 		off["is_primary"] = bool(off.get("is_primary"))
-		unique[off["user_id"]] = off
+		kept = unique.setdefault(user, off)
+		# With a case, an officer counts at their highest rung, as `sla.rung_on_case` reads it.
+		if chain and rank.get(role_level, -1) > rank.get(kept.get("role_level"), -1):
+			unique[user] = off
 
-	return [off for user, off in unique.items() if can_take_case(user, sensitive)]
+	eligible = [off for user, off in unique.items() if can_take_case(user, sensitive)]
+	current = rank.get(rung_on_case(case.assigned_to, case)) if chain else None
+	if current is None:
+		return eligible
+
+	held = {rank[off["role_level"]] for off in eligible}
+	adjacent = {
+		min((index for index in held if index > current), default=None),
+		max((index for index in held if index < current), default=None),
+	}
+	return [off for off in eligible if rank[off["role_level"]] in adjacent]
 
 
 def get_identity_schemes() -> list[dict]:
