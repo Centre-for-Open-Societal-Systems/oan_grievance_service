@@ -161,6 +161,10 @@ data(
 			"service_categories": ARR(REF("OptionKeyValue")),
 			"grievance_types": ARR(REF("OptionKeyValue")),
 			"phone_extensions": ARR(REF("PhoneExtensionItem"), nullable=True),
+			"upload_limits": OBJ(
+				{"max_files": I(), "max_file_bytes": I(), "max_total_bytes": I(), "extensions": ARR(S())},
+				required=["max_files", "max_file_bytes", "max_total_bytes", "extensions"],
+			),
 		},
 		required=[
 			"submitter_types",

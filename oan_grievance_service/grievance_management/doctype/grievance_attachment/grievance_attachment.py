@@ -4,10 +4,14 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import cint
 
 # The prototype's evidence panel states the limits, and the backend has to hold
-# them rather than trust them: "Max 5 MB - JPG, PNG, PDF, MP3".
+# them rather than trust them: "Max 5 MB - JPG, PNG, PDF, MP3". These are the defaults;
+# a site changes them in System Settings and Grievance Settings (`upload_limits`).
 MAX_SIZE_BYTES = 5 * 1024 * 1024
+MAX_FILES_PER_UPLOAD = 5
+MAX_UPLOAD_TOTAL_BYTES = 25 * 1024 * 1024
 
 # Most form fields the signed-PDF check walks, so a crafted form tree cannot keep the upload
 # request busy. Far above what a real form carries.
@@ -33,6 +37,39 @@ EXTENSION_FOR_MIME = {
 	"audio/wav": (".wav",),
 	"audio/x-wav": (".wav",),
 }
+
+
+def max_file_bytes() -> int:
+	"""The largest one file may be: System Settings' Max File Size."""
+	return cint(frappe.get_system_settings("max_file_size")) * 1024 * 1024 or MAX_SIZE_BYTES
+
+
+def allowed_extensions() -> list[str]:
+	"""The extensions evidence may have, without the dot.
+
+	System Settings' Allowed File Extensions narrows the evidence types when it is filled in.
+	It cannot widen them, because a file's type is read from its content.
+	"""
+	accepted = [ext.lstrip(".") for extensions in EXTENSION_FOR_MIME.values() for ext in extensions]
+	configured = {
+		line.strip().lstrip(".").lower()
+		for line in (frappe.get_system_settings("allowed_file_extensions") or "").splitlines()
+		if line.strip()
+	}
+	return sorted({ext for ext in accepted if not configured or ext in configured})
+
+
+def upload_limits() -> dict:
+	"""What one response, and one status of a case, may carry. The UI reads the same values."""
+	settings = frappe.get_cached_doc("Grievance Settings")
+	total_mb = cint(settings.get("max_upload_mb_per_step"))
+	return {
+		"max_files": cint(settings.get("max_files_per_step")) or MAX_FILES_PER_UPLOAD,
+		"max_file_bytes": max_file_bytes(),
+		"max_total_bytes": total_mb * 1024 * 1024 or MAX_UPLOAD_TOTAL_BYTES,
+		"extensions": allowed_extensions(),
+	}
+
 
 SCAN_PENDING = "Pending"
 SCAN_CLEAN = "Clean"
@@ -77,12 +114,13 @@ class GrievanceAttachment(Document):
 
 	def validate_size(self):
 		# New files only: evidence stored under an earlier, larger limit stays editable.
-		if self.is_new() and self.size_bytes and self.size_bytes > MAX_SIZE_BYTES:
+		limit = max_file_bytes()
+		if self.is_new() and self.size_bytes and self.size_bytes > limit:
 			frappe.throw(
 				_("{0} is {1} MB. The limit is {2} MB.").format(
 					frappe.bold(self.file_name),
 					round(self.size_bytes / (1024 * 1024), 1),
-					MAX_SIZE_BYTES // (1024 * 1024),
+					limit // (1024 * 1024),
 				),
 				title=_("File Too Large"),
 			)

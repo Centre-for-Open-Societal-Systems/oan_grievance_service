@@ -152,21 +152,16 @@ def get_uploaded_files(
 
 
 from oan_grievance_service.grievance_management.doctype.grievance_attachment.grievance_attachment import (
+	MAX_FILES_PER_UPLOAD,
 	SCAN_CLEAN,
 	SCAN_PENDING,
+	upload_limits,
 )
 from oan_grievance_service.services import audit, farmer_documents, scanning, sla, storage
 from oan_grievance_service.services import constants as C
 
 route = prefixed("/api/v1/attachments")
 farmer_route = prefixed("/api/v1/farmers")
-
-# A grievance is evidence, not a file share. The prototype shows a small panel, and
-# an unbounded one is a denial-of-service surface on a public intake form.
-MAX_ATTACHMENTS_PER_CASE = 10
-# One request (a submission, reply or upload) carries at most this many files. With the per-file
-# limit it bounds a request at 25 MB, which the gateway's client-control allows for.
-MAX_FILES_PER_UPLOAD = 5
 
 grievance_route = prefixed("/api/v1/grievances")
 
@@ -177,25 +172,63 @@ def has_uploads() -> bool:
 	return bool(getattr(req, "files", None)) if req else False
 
 
-def check_attachment_limit(case_name: str | None, adding: int):
-	"""Refuse an upload that would take the case past MAX_ATTACHMENTS_PER_CASE.
-
-	`case_name` is None for a case not filed yet, which carries nothing so far.
-	"""
-	existing = frappe.db.count("Grievance Attachment", {"grievance": case_name}) if case_name else 0
-	if existing + adding > MAX_ATTACHMENTS_PER_CASE:
+def check_upload_limits(count: int, size_bytes: int):
+	"""Refuse more files, or more bytes in all, than one response or status may carry."""
+	limits = upload_limits()
+	if count > limits["max_files"]:
 		frappe.throw(
-			_("A grievance may carry at most {0} attachments.").format(MAX_ATTACHMENTS_PER_CASE),
+			_("Attach at most {0} files at a time.").format(limits["max_files"]),
 			frappe.ValidationError,
 			title=_("Too Many Files"),
 		)
-
-
-def check_upload_count(count: int):
-	"""Refuse more than MAX_FILES_PER_UPLOAD files at once."""
-	if count > MAX_FILES_PER_UPLOAD:
+	if size_bytes > limits["max_total_bytes"]:
 		frappe.throw(
-			_("Attach at most {0} files at a time.").format(MAX_FILES_PER_UPLOAD),
+			_("Attach at most {0} MB of files at a time.").format(limits["max_total_bytes"] // (1024 * 1024)),
+			frappe.ValidationError,
+			title=_("Files Too Large"),
+		)
+
+
+def check_status_allowance(case_name: str | None, count: int, size_bytes: int):
+	"""Refuse an upload that takes what was added at the case's current status past the limits.
+
+	The allowance starts again when the status changes. Files sent with a status change belong
+	to that change, not to the status it leads to, so they are not counted. `case_name` is None
+	for a case not filed yet, which carries nothing.
+	"""
+	if not case_name:
+		return
+	filters = {"grievance": case_name}
+	since = frappe.get_all(
+		"Grievance Status History",
+		filters={"grievance": case_name},
+		pluck="timestamp",
+		order_by="timestamp desc",
+		limit=1,
+	)
+	if since:
+		filters["creation"] = (">=", since[0])
+	files = frappe.get_all("Grievance Attachment", filters=filters, fields=["timeline_entry", "size_bytes"])
+	sent_with_a_change = set(
+		frappe.get_all(
+			"Grievance Timeline",
+			filters={
+				"name": ("in", [file.timeline_entry for file in files if file.timeline_entry]),
+				"ref_doctype": "Grievance Status History",
+			},
+			pluck="name",
+		)
+	)
+	added = [file for file in files if file.timeline_entry not in sent_with_a_change]
+	limits = upload_limits()
+	if (
+		len(added) + count > limits["max_files"]
+		or sum(file.size_bytes or 0 for file in added) + size_bytes > limits["max_total_bytes"]
+	):
+		frappe.throw(
+			_("At most {0} files, {1} MB in all, can be attached while the case stays at one status.").format(
+				limits["max_files"], limits["max_total_bytes"] // (1024 * 1024)
+			),
 			frappe.ValidationError,
 			title=_("Too Many Files"),
 		)
@@ -217,7 +250,7 @@ def validate_timeline_entry(case_name: str, timeline_entry: str | None):
 		frappe.throw(_("You cannot attach files to an internal entry."), frappe.PermissionError)
 
 
-def prepare_uploads(case_name: str | None, known_checksums=()) -> list[dict]:
+def prepare_uploads(case_name: str | None, known_checksums=(), changes_status=False) -> list[dict]:
 	"""Check and clean the request's files without storing anything; [] when none came.
 
 	Callers that also move the case run this before the move, so a bad file refuses
@@ -226,13 +259,18 @@ def prepare_uploads(case_name: str | None, known_checksums=()) -> list[dict]:
 	A file whose content (SHA-256, after the location strip) is already on the case, is in
 	`known_checksums` (files a form has validated but not filed yet), or comes twice in this
 	request is refused as a duplicate, whatever it is called.
+
+	`changes_status` marks files sent with a status change: they have an allowance of their own.
 	"""
 	if not has_uploads():
 		return []
 	uploads = get_uploaded_files()
 	known = {checksum for checksum in known_checksums if checksum}
-	check_upload_count(len(uploads) + len(known))
-	check_attachment_limit(case_name, len(uploads) + len(known))
+	count = len(uploads) + len(known)
+	size_bytes = sum(upload.size_bytes for upload in uploads)
+	check_upload_limits(count, size_bytes)
+	if not changes_status:
+		check_status_allowance(case_name, count, size_bytes)
 	on_case = (
 		set(frappe.get_all("Grievance Attachment", filters={"grievance": case_name}, pluck="checksum_sha256"))
 		if case_name
@@ -422,15 +460,9 @@ class SubmitDocumentsRequest(BaseModel):
 			raise ValueError(msg) from exc
 		if not uploads:
 			raise ValueError(_("At least one document file must be attached."))
-		if len(uploads) > MAX_FILES_PER_UPLOAD:
-			raise ValueError(_("Attach at most {0} files at a time.").format(MAX_FILES_PER_UPLOAD))
-		# The identifier may be a ticket number, so count against the resolved case name.
-		case_name = _resolve_case_name(case_id) or case_id
-		existing_count = frappe.db.count("Grievance Attachment", {"grievance": case_name})
-		if existing_count + len(uploads) > MAX_ATTACHMENTS_PER_CASE:
-			raise ValueError(
-				_("A grievance may carry at most {0} attachments.").format(MAX_ATTACHMENTS_PER_CASE)
-			)
+		max_files = upload_limits()["max_files"]
+		if len(uploads) > max_files:
+			raise ValueError(_("Attach at most {0} files at a time.").format(max_files))
 		return self
 
 
