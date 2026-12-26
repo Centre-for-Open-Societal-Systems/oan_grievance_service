@@ -17,6 +17,7 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	page_meta,
+	require_capability,
 	require_permission,
 	success_response,
 	validate_request,
@@ -24,6 +25,7 @@ from oan_auth_service.api.utils import (
 from pydantic import BaseModel, Field, field_validator
 
 from oan_grievance_service.api.v1._schemas import Body, blank_to_none
+from oan_grievance_service.services import constants as C
 
 POSITION = "Grievance Officer Position"
 ROW = "Grievance RBAC Assignment Officer"
@@ -60,6 +62,7 @@ class ListPositions(PageParams, Body):
 @route("/positions", methods=("GET",), summary="List officer positions", tier="officer-core")
 @handle_api_errors
 @require_permission(POSITION, "read")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(ListPositions)
 @api_doc(
 	summary="List officer positions",

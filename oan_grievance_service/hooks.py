@@ -147,6 +147,10 @@ on_user_profile = ["oan_grievance_service.api.v1.profile.resolve_user_profile_ho
 # DocTypes of other apps whose rights `/api/v1/auth/me` lists beside this app's own. The UI shows
 # the notification template screens from the Notification rights.
 oan_auth_permission_doctypes = ["Notification"]
+
+# Facts DocPerm cannot express, listed by `/auth/me` as `capability:<name>` and enforced on the
+# staff-only endpoints by `require_capability`.
+oan_auth_capabilities = {"grievance.officer_desk": "oan_grievance_service.permissions.holds_officer_desk"}
 on_user_registered = ["oan_grievance_service.api.v1.profile.on_user_registered_hook"]
 oan_auth_on_delegated_login = [
 	"oan_grievance_service.api.v1.profile.on_delegated_login_hook",

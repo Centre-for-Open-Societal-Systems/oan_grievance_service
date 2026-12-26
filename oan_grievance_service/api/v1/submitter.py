@@ -6,6 +6,7 @@ from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
 	SafeEmail,
 	handle_api_errors,
+	require_capability,
 	require_permission,
 	success_response,
 	validate_request,
@@ -454,6 +455,7 @@ def register_submitter(
 )
 @handle_api_errors
 @require_permission("Grievance Change Request", "create")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 def unblock_submitter(profile_id: str, **kwargs):
 	"""Unblock a submitter profile, allowing them to file grievances."""
 	if not frappe.db.exists("Grievance Submitter Profile", profile_id):
@@ -484,6 +486,7 @@ def unblock_submitter(profile_id: str, **kwargs):
 @validate_request(BlockSubmitterRequest)
 @handle_api_errors
 @require_permission("Grievance Change Request", "create")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 def block_submitter(profile_id: str, reason: str, **kwargs):
 	"""Block a submitter profile, preventing new grievance submissions."""
 	if not frappe.db.exists("Grievance Submitter Profile", profile_id):

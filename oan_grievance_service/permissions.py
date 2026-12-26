@@ -186,6 +186,18 @@ def is_kebele_level_officer(user=None) -> bool:
 	return all(level_of.get(area) in KEBELE_AND_BELOW_LEVELS for area in areas)
 
 
+def holds_officer_desk(user) -> bool:
+	"""Whether `user` sits on a live officer desk, or may edit the escalation chain.
+
+	The `grievance.officer_desk` capability. A desk is an active officer row on an active desk
+	within its effective dates, a Review Officer's and an officer's on leave included. Whoever
+	may write Grievance Role Level administers desks and needs none of their own.
+	"""
+	return bool(active_scopes(user)) or bool(
+		frappe.has_permission("Grievance Role Level", "write", user=user)
+	)
+
+
 def can_take_case(user, sensitive=False) -> bool:
 	"""Whether `user` may be handed a case now: enabled, not on leave, and, for a sensitive
 	case, not a Kebele-level officer.

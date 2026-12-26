@@ -24,6 +24,7 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	page_meta,
+	require_capability,
 	require_permission,
 	success_response,
 	validate_request,
@@ -38,6 +39,7 @@ from oan_grievance_service.api.v1._schemas import (
 	ResponseText,
 	blank_to_none,
 )
+from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import response_body
 
 route = prefixed("/api/v1/response-templates")
@@ -252,6 +254,7 @@ def _get_template(name: str):
 @route("", methods=("GET",), summary="List response templates", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance Response Template", "report")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(ListResponseTemplatesRequest)
 @api_doc(
 	summary="List response templates",
@@ -307,6 +310,7 @@ def list_response_templates(
 @route("/<template>", methods=("GET",), summary="Get a response template", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance Response Template", "report")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(TemplateRef)
 @api_doc(
 	summary="Get a response template",
@@ -325,6 +329,7 @@ def get_response_template(template: str, **kwargs):
 @route("", methods=("POST",), summary="Create a response template", tier="officer-core")
 @handle_api_errors
 @require_permission(TEMPLATE_DOCTYPE, "create")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(CreateResponseTemplateRequest)
 @api_doc(
 	summary="Create a response template",
@@ -372,6 +377,7 @@ def create_response_template(
 @route("/<template>", methods=("PATCH",), summary="Update a response template", tier="officer-core")
 @handle_api_errors
 @require_permission(TEMPLATE_DOCTYPE, "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(UpdateResponseTemplateRequest, exclude_unset=True)
 @api_doc(
 	summary="Update a response template",
@@ -402,6 +408,7 @@ def update_response_template(template: str, **kwargs):
 @route("/<template>", methods=("DELETE",), summary="Deactivate a response template", tier="officer-core")
 @handle_api_errors
 @require_permission(TEMPLATE_DOCTYPE, "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(TemplateRef)
 @api_doc(
 	summary="Deactivate a response template",
