@@ -989,6 +989,15 @@ def _assert_can_act_as_officer(doc, user=None):
 		)
 
 
+def _assert_can_act_as_submitter(doc, user=None):
+	user = user or frappe.session.user
+	if not permissions.can_act_as_submitter(user, doc):
+		frappe.throw(
+			_("Only the person who filed this grievance can take this action."),
+			frappe.PermissionError,
+		)
+
+
 def _is_set(flag) -> bool:
 	"""Whether a query flag is on."""
 	return str(flag).lower() in ("1", "true", "yes")
@@ -1006,6 +1015,7 @@ def _get_available_actions_for_user(doc):
 	user = frappe.session.user
 	is_staff = permissions.is_staff(user)
 	can_act_officer = permissions.can_act_as_officer(user, doc)
+	can_act_submitter = permissions.can_act_as_submitter(user, doc)
 
 	actions = lifecycle.actions_available(doc)
 	result = []
@@ -1017,7 +1027,7 @@ def _get_available_actions_for_user(doc):
 		if act == "Reopen" and sla.reopen_window_closed(doc):
 			continue
 		submitter_move = _is_submitter_transition(doc, act)
-		if not can_act_officer and not submitter_move:
+		if not (can_act_submitter if submitter_move else can_act_officer):
 			continue
 		result.append(
 			{
@@ -1436,7 +1446,9 @@ def action(
 			_("Only staff members can add internal notes or use a response template."),
 			frappe.PermissionError,
 		)
-	if not _is_submitter_transition(doc, matching_action):
+	if _is_submitter_transition(doc, matching_action):
+		_assert_can_act_as_submitter(doc, user)
+	else:
 		_assert_can_act_as_officer(doc, user)
 
 	if matching_action in ACTIONS_REQUIRING_REASON and (not reason or not reason.strip()):
