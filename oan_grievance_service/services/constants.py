@@ -196,6 +196,9 @@ PRIVILEGED_ROLES = frozenset({"System Manager", "Administrator"})
 # Who may file on someone else's behalf: assisted submitters (Development Agents, call centre,
 # walk-in intake) and administrators. Officers do not file. The named submitter stays the
 # owner of the case and the filing user is recorded as the assisting officer.
+# The check field on Workflow Transition that marks a move as the submitter's, not an officer's.
+SUBMITTER_MOVE_FIELD = "grievance_submitter_move"
+
 ASSISTED_FILER_ROLES = frozenset({ROLE_ASSISTED_SUBMITTER, ROLE_ADMIN, "System Manager", "Administrator"})
 STAFF_ROLES = frozenset({ROLE_OFFICER, ROLE_ADMIN, "System Manager", "Administrator"})
 ADMIN_ROLES = [ROLE_ADMIN, "System Manager", "Administrator"]

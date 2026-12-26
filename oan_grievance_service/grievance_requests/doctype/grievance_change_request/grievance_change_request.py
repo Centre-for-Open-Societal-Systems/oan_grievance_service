@@ -21,7 +21,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cstr, get_datetime_str, now_datetime
 
-from oan_grievance_service.permissions import is_staff, is_unrestricted
+from oan_grievance_service.permissions import is_blocked_filer, is_staff, is_unrestricted
 from oan_grievance_service.services import constants as C
 
 DECIDED = ("Approved", "Rejected")
@@ -33,6 +33,14 @@ SUBMITTER_REQUESTABLE_FIELDS = ()
 _FROZEN_FIELDS = ("grievance", "subject", "reason", "requested_by", "requested_at")
 # Moved only by routing and forwarding, never by a client.
 _ROUTING_FIELDS = ("pending_with", "pending_since")
+
+
+def check_not_blocked_filer(user, grievance):
+	if is_blocked_filer(user, grievance):
+		frappe.throw(
+			_("You do not have permission to perform officer actions on this grievance."),
+			frappe.PermissionError,
+		)
 
 
 class GrievanceChangeRequest(Document):
@@ -47,6 +55,8 @@ class GrievanceChangeRequest(Document):
 
 		# Who asked, when, and what the case looked like are the server's to record.
 		self.requested_by = frappe.session.user
+		# Raising can approve itself and write the case, so it is an officer action too.
+		check_not_blocked_filer(self.requested_by, grievance)
 		self.requested_at = now_datetime()
 		self.status = "Pending"
 		self.decided_by = None
@@ -154,6 +164,7 @@ class GrievanceChangeRequest(Document):
 				frappe.PermissionError,
 				title=_("Approval Not Permitted"),
 			)
+		check_not_blocked_filer(user, self._grievance())
 		if is_unrestricted(user) or (self.pending_with and user == self.pending_with):
 			return
 		frappe.throw(

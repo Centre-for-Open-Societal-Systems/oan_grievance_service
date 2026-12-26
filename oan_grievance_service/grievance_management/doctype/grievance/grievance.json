@@ -635,7 +635,7 @@
  "is_submittable": 0,
  "links": [],
  "max_attachments": 5,
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Management",
  "name": "Grievance",
@@ -651,6 +651,7 @@
    "report": 1,
    "role": "Grievance Admin",
    "share": 1,
+   "view_all_departments": 1,
    "write": 1
   },
   {
@@ -663,6 +664,7 @@
    "report": 1,
    "role": "System Manager",
    "share": 1,
+   "view_all_departments": 1,
    "write": 1
   },
   {

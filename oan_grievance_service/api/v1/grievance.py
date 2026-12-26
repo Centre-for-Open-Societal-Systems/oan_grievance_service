@@ -175,6 +175,10 @@ class ListGrievancesRequest(PageParams):
 	is_escalated: bool | str | int | None = None
 	is_anonymous: bool | str | int | None = None
 	submitter: str | None = None
+	mine: bool | str | int | None = Field(
+		None,
+		description="1: only grievances the caller filed, that are for their profile, or that they assisted with.",
+	)
 	farmer_id: FarmerId | None = Field(
 		None,
 		title=N_("Farmer ID"),
@@ -548,6 +552,7 @@ def list_grievances(
 	is_escalated: bool | str | int | None = None,
 	is_anonymous: bool | str | int | None = None,
 	submitter: str | None = None,
+	mine: bool | str | int | None = None,
 	farmer_id: str | None = None,
 	from_date: str | None = None,
 	to_date: str | None = None,
@@ -619,6 +624,9 @@ def list_grievances(
 
 	if farmer_id:
 		filters.extend(permissions.farmer_filters(farmer_id))
+
+	if _is_set(mine):
+		filters.extend(permissions.mine_filters())
 
 	if is_anonymous is not None:
 		val = 1 if str(is_anonymous).lower() in ("1", "true", "yes") else 0
@@ -962,13 +970,42 @@ def _check_rejection_length(reason, action_taken=None, resolution_summary=None):
 			)
 
 
+def _is_submitter_transition(doc, action_name: str) -> bool:
+	"""Whether the Workflow marks `action_name` from `doc`'s state as the submitter's move."""
+	from frappe.model.workflow import get_workflow
+
+	return any(
+		row.state == doc.workflow_state and row.action == action_name and row.get(C.SUBMITTER_MOVE_FIELD)
+		for row in get_workflow(doc.doctype).transitions
+	)
+
+
+def _assert_can_act_as_officer(doc, user=None):
+	user = user or frappe.session.user
+	if not permissions.can_act_as_officer(user, doc):
+		frappe.throw(
+			_("You do not have permission to perform officer actions on this grievance."),
+			frappe.PermissionError,
+		)
+
+
+def _is_set(flag) -> bool:
+	"""Whether a query flag is on."""
+	return str(flag).lower() in ("1", "true", "yes")
+
+
 def _get_available_actions_for_user(doc):
-	"""List actions available to the current user on this grievance with localized labels."""
+	"""List actions available to the current user on this grievance with localized labels.
+
+	Each carries the `user_type` it belongs to, so a person who is both a submitter and an
+	officer can be shown one view's actions at a time.
+	"""
 	if not permissions.has_grievance_permission(doc, "write"):
 		return []
 
 	user = frappe.session.user
 	is_staff = permissions.is_staff(user)
+	can_act_officer = permissions.can_act_as_officer(user, doc)
 
 	actions = lifecycle.actions_available(doc)
 	result = []
@@ -979,6 +1016,9 @@ def _get_available_actions_for_user(doc):
 			continue
 		if act == "Reopen" and sla.reopen_window_closed(doc):
 			continue
+		submitter_move = _is_submitter_transition(doc, act)
+		if not can_act_officer and not submitter_move:
+			continue
 		result.append(
 			{
 				"action": act,
@@ -986,6 +1026,7 @@ def _get_available_actions_for_user(doc):
 				"label": _(act),
 				"requires_reason": act in ACTIONS_REQUIRING_REASON,
 				"requires_rating": act in ACTIONS_REQUIRING_RATING,
+				"user_type": "submitter" if submitter_move else "staff",
 			}
 		)
 
@@ -1034,7 +1075,7 @@ def _possible_duplicate(doc):
 	view = {
 		"ticket_number": tn.display(best.duplicate_of),
 		"match_level": best.match_level,
-		"can_review": permissions.has_grievance_permission(doc, "write"),
+		"can_review": permissions.can_act_as_officer(frappe.session.user, doc),
 	}
 	main = frappe.get_doc("Grievance", best.duplicate_of)
 	if permissions.has_grievance_permission(main, "read"):
@@ -1395,6 +1436,8 @@ def action(
 			_("Only staff members can add internal notes or use a response template."),
 			frappe.PermissionError,
 		)
+	if not _is_submitter_transition(doc, matching_action):
+		_assert_can_act_as_officer(doc, user)
 
 	if matching_action in ACTIONS_REQUIRING_REASON and (not reason or not reason.strip()):
 		frappe.throw(
@@ -1847,6 +1890,8 @@ def message(
 	is_staff = permissions.is_staff(user)
 	if internal and not is_staff:
 		frappe.throw(_("Only staff members can post internal notes."), frappe.PermissionError)
+	if internal:
+		_assert_can_act_as_officer(doc, user)
 
 	client_msg_id = client_message_id or kwargs.get("client_message_id")
 	prepared = prepare_uploads(doc.name)
@@ -1957,6 +2002,7 @@ def reassign(
 	from oan_grievance_service.services import reassignment
 
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	changes = reassignment.resolve(
 		doc,
 		target_department,
@@ -1985,6 +2031,7 @@ def reassign(
 def _load_open_for_officer(ticket_number):
 	"""The case, for an officer who may act on it, while it is still open (not decided)."""
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	if sla.sla_category_of(doc.workflow_state) == sla.STOPPED:
 		frappe.throw(
 			_("This grievance is already {0}.").format(_(doc.workflow_state)),
@@ -2167,6 +2214,7 @@ def defer_sla(
 	from oan_grievance_service.api.v1.change_request import raise_change_request
 
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	if not doc.sla_due_date:
 		frappe.throw(_("This grievance has no SLA deadline to defer."), title=_("No SLA Deadline"))
 
@@ -2229,6 +2277,7 @@ def confirm_duplicate(ticket_number: str, main_ticket: str | None = None, note: 
 	case becomes read-only. It cannot be undone.
 	"""
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	main_name = _load(main_ticket).name if main_ticket else None
 	_history, entry = duplicates.confirm(doc, main_name, note)
 	doc.reload()
@@ -2262,6 +2311,7 @@ def confirm_duplicate(ticket_number: str, main_ticket: str | None = None, note: 
 def dismiss_duplicate(ticket_number: str, note: str | None = None, **kwargs):
 	"""An officer rules the flag is wrong. The case stays a normal one."""
 	doc = _load(ticket_number, ptype="write")
+	_assert_can_act_as_officer(doc)
 	entry = duplicates.dismiss(doc, note)
 	return success_response(
 		data={
@@ -2343,16 +2393,19 @@ def _load(ticket_number, ptype="read"):
 @route("/summary", methods=("GET",), summary="KPI cards summarising grievance status", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance", "read")
-def summary():
+def summary(mine: str | None = None):
 	"""Counts of visible grievances on each queue status card.
 
 	The cards are All, Submitted, Reopened, In Progress, More Info Needed,
 	Rejected, Resolved and Closed. Officers also get an Assigned card. Any other workflow
 	state is counted under In Progress. Each card includes its display order and
 	whether the workflow treats it as terminal (no per-card default).
+
+	`mine=1` counts only the caller's own cases, as on the list.
 	"""
+	filters = permissions.mine_filters() if _is_set(mine) else None
 	return success_response(
-		data={"cards": get_status_summary()},
+		data={"cards": get_status_summary(filters)},
 		message=_("Grievance status summary fetched successfully"),
 	)
 

@@ -148,6 +148,21 @@ def farmer_filters(farmer_id, user=None):
 	return filters
 
 
+def mine_filters(user=None):
+	"""`frappe.get_list` filters for the cases that are `user`'s own: filed by them, for their
+	profile, or assisted by them. It narrows what is listed; the permission conditions still apply.
+
+	A filter list cannot hold this OR next to a search's `or_filters`, so the cases are named.
+	"""
+	user = user or frappe.session.user
+	any_of = [["owner", "=", user], ["assisted_by_officer", "=", user]]
+	profiles = profiles_of(user)
+	if profiles:
+		any_of.append(["submitter", "in", profiles])
+	names = frappe.get_all("Grievance", or_filters=any_of, pluck="name")
+	return [["name", "in", names or [""]]]
+
+
 def is_kebele_level_officer(user=None) -> bool:
 	"""Whether every active desk seat of `user` is at Kebele level or below.
 
@@ -492,6 +507,54 @@ def has_grievance_permission(doc, ptype="read", user=None):
 
 	# A category admin's desk grants visibility; editing still needs the case assigned.
 	return ptype == "read" and _scope_covers(doc, officer_case_scopes(user))
+
+
+def _is_at_first_rung(doc) -> bool:
+	"""Whether the case is held on the lowest active rung of the escalation chain."""
+	from oan_grievance_service.grievance_masters.doctype.grievance_role_level.grievance_role_level import (
+		GrievanceRoleLevel,
+	)
+	from oan_grievance_service.services.sla import rung_on_case
+
+	chain = GrievanceRoleLevel.get_chain()
+	# `rung_on_case` is None for an unassigned case, which is then not at the first rung.
+	return bool(chain) and rung_on_case(doc.get("assigned_to"), doc) == chain[0].name
+
+
+def can_act_as_officer(user, doc) -> bool:
+	"""Whether `user` may take officer actions on `doc`.
+
+	Whoever may edit the escalation chain (write on Grievance Role Level) always passes.
+	Anyone else must not be barred from a sensitive case.
+
+	If `user` filed `doc` on someone else's behalf (`assisted_by_officer == user`), they
+	need officer permissions (create on Grievance Change Request), and the case must be
+	unescalated and held on the lowest active rung. No desk seat or assignment is needed.
+
+	Anyone else must oversee `doc` (assigned to them, or above the assignee on a covering
+	desk).
+	"""
+	user = user or frappe.session.user
+
+	if frappe.has_permission("Grievance Role Level", "write", user=user):
+		return True
+
+	if _barred_from_sensitive(doc, user):
+		return False
+
+	if doc.get("assisted_by_officer") == user:
+		return (
+			frappe.has_permission("Grievance Change Request", "create", user=user)
+			and not doc.get("escalated")
+			and _is_at_first_rung(doc)
+		)
+
+	return oversees(user, doc)
+
+
+def is_blocked_filer(user, doc) -> bool:
+	"""Whether `user` filed `doc` for someone else and may not act on it as an officer."""
+	return doc.get("assisted_by_officer") == user and not can_act_as_officer(user, doc)
 
 
 def officer_write_check(user=None):
