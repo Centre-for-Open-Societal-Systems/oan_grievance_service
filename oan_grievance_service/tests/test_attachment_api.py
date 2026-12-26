@@ -866,8 +866,8 @@ class TestListing(AttachmentAPITestCase):
 
 
 class TestLimits(AttachmentAPITestCase):
-	def test_a_case_cannot_carry_more_than_the_cap(self):
-		for i in range(attachment.MAX_ATTACHMENTS_PER_CASE):
+	def test_one_status_cannot_carry_more_than_the_cap(self):
+		for i in range(attachment.MAX_FILES_PER_UPLOAD):
 			self._send(f"file{i}.jpg", _jpeg())
 
 		result = self._send("one-too-many.jpg", _jpeg())

@@ -19,6 +19,7 @@ from oan_grievance_service.services import constants as C
 from oan_grievance_service.services.notifications import PLACEHOLDER_EXPRESSIONS
 from oan_grievance_service.setup.integration_admin import ensure_role as ensure_integration_admin_role
 from oan_grievance_service.setup.service_users import ensure_ivr_service_user
+from oan_grievance_service.setup.upload_limits import ensure_request_limit, set_file_size_limit
 
 # The three capability roles. The former L1 / L2 / Department Head roles were rungs of a
 # hierarchy rather than distinct capabilities, and are replaced by position in the
@@ -661,12 +662,15 @@ def after_install():
 	seed_notification_permissions()
 	ensure_ivr_service_user()
 	ensure_integration_admin_role()
+	set_file_size_limit()
+	ensure_request_limit()
 
 
 def after_migrate():
 	seed_all()
 	ensure_ivr_service_user()
 	ensure_integration_admin_role()
+	ensure_request_limit()
 
 
 def seed_all():

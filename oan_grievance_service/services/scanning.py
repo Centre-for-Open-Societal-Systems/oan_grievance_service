@@ -65,6 +65,8 @@ from oan_grievance_service.grievance_management.doctype.grievance_attachment.gri
 	EXTENSION_FOR_MIME,
 	MAX_PDF_FIELDS,
 	MAX_SIZE_BYTES,
+	allowed_extensions,
+	max_file_bytes,
 )
 from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import storage
@@ -137,12 +139,13 @@ def validate_upload(file_name: str, content: bytes) -> ValidatedUpload:
 	upload refused rather than recorded as suspect.
 	"""
 	size = len(content)
-	if size > MAX_SIZE_BYTES:
+	limit = max_file_bytes()
+	if size > limit:
 		frappe.throw(
 			_("{0} is {1} MB. The limit is {2} MB.").format(
 				frappe.bold(file_name),
 				round(size / (1024 * 1024), 1),
-				MAX_SIZE_BYTES // (1024 * 1024),
+				limit // (1024 * 1024),
 			),
 			title=_("File Too Large"),
 		)
@@ -168,6 +171,13 @@ def validate_upload(file_name: str, content: bytes) -> ValidatedUpload:
 		frappe.throw(
 			_("{0} does not match its contents, which are {1}.").format(frappe.bold(file_name), mime),
 			title=_("Extension Does Not Match Content"),
+		)
+
+	extensions = allowed_extensions()
+	if not any(ext.lstrip(".") in extensions for ext in EXTENSION_FOR_MIME[mime]):
+		frappe.throw(
+			_("{0} files are not accepted.").format(mime),
+			title=_("Unsupported File Type"),
 		)
 
 	if mime == "application/pdf":

@@ -1416,7 +1416,7 @@ def action(
 	# Files are checked before the move so a bad one refuses the whole request.
 	from oan_grievance_service.api.v1.attachment import prepare_uploads, store_uploads
 
-	prepared = prepare_uploads(doc.name)
+	prepared = prepare_uploads(doc.name, changes_status=True)
 
 	if matching_action == duplicates.ACTION_CONFIRM:
 		frappe.throw(

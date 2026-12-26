@@ -10,7 +10,7 @@
  "issingle": 1,
  "track_changes": 1,
  "links": [],
- "modified": "2026-12-15 16:00:00.000000",
+ "modified": "2026-12-26 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Grievance Management",
  "name": "Grievance Settings",
@@ -113,7 +113,10 @@
   "guest_access_lock_minutes",
   "guest_access_verify_ip_limit",
   "guest_access_verify_ticket_limit",
-  "guest_access_verify_window_seconds"
+  "guest_access_verify_window_seconds",
+  "sec_uploads",
+  "max_files_per_step",
+  "max_upload_mb_per_step"
  ],
  "fields": [
   {
@@ -359,6 +362,27 @@
    "label": "Rate Limit Window (Seconds)",
    "default": "900",
    "permlevel": 1
+  },
+  {
+   "fieldname": "sec_uploads",
+   "fieldtype": "Section Break",
+   "label": "Attachments"
+  },
+  {
+   "fieldname": "max_files_per_step",
+   "fieldtype": "Int",
+   "label": "Files per Response",
+   "default": "5",
+   "non_negative": 1,
+   "description": "Most files one response may carry, and most that may be added while a case stays at one status. The size of one file and the file types come from System Settings."
+  },
+  {
+   "fieldname": "max_upload_mb_per_step",
+   "fieldtype": "Int",
+   "label": "Total Upload per Response (MB)",
+   "default": "25",
+   "non_negative": 1,
+   "description": "Most those files may add up to. The gateway and the site's max_file_size allow 27 MB a request."
   }
  ]
 }
