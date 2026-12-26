@@ -46,6 +46,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, PersonName, blank_to_none
 from oan_grievance_service.permissions import is_unrestricted
 from oan_grievance_service.services import officer as service
+from oan_grievance_service.services import staff_directory
 
 route = prefixed("/api/v1/officers")
 
@@ -161,6 +162,11 @@ class CreateOfficer(Body):
 		False,
 		description="Department head (L3) only: create the department; refused when it already exists",
 	)
+	keycloak_id: NonBlank | None = Field(
+		None,
+		description="The Keycloak user picked from GET /officers/candidates, who must hold the officer "
+		+ "role there. Their sign-in account is linked and its email is used instead of `email`",
+	)
 
 	_email = field_validator("email")(normalize_email)
 	_blank = field_validator(
@@ -252,25 +258,51 @@ class OfficerFilters(Body):
 		return self
 
 
+class PrefillArea(BaseModel):
+	id: str
+	name: str
+	path_code: str
+
+
+class OfficerPrefill(BaseModel):
+	phone: str
+	designation: str | None = None
+	department: str | None = None
+	areas: dict[str, PrefillArea]
+	reports_to: str | None = None
+	unmatched: dict[str, str]
+
+
 class OfficerCandidate(BaseModel):
 	name: str
 	full_name: str
 	email: str
 	phone: str | None = None
 	delegated: bool
+	source: Literal["keycloak", "grievance"] | None = None
+	keycloak_id: str | None = None
+	officer_role: Role | None = None
+	registry_status: Literal["found", "not_found", "unavailable"] | None = None
+	prefill: OfficerPrefill | None = None
 
 
 class OfficerCandidateData(BaseModel):
 	candidates: list[OfficerCandidate]
+	keycloak_error: str | None = None
 
 
 class CandidatesQuery(Body):
 	role: Role = "Officer"
 	q: str | None = None
 	limit: int = Field(default=50, ge=1, le=200)
+	level: Level | None = Field(None, description="The level being added; narrows the Keycloak users")
+	include_keycloak: bool = Field(False, description="Also search Keycloak for q (2 characters or more)")
+	keycloak_id: str | None = Field(
+		None, description="Return this Keycloak user only, with their Staff register prefill"
+	)
 
 	_role = field_validator("role", mode="before")(role_or_default)
-	_q = field_validator("q", mode="before")(blank_to_none)
+	_blank = field_validator("q", "level", "keycloak_id", mode="before")(blank_to_none)
 
 
 class StatusCountsQuery(OfficerFilters):
@@ -355,16 +387,37 @@ def list_officers(
 	description="Enabled logins that hold the Officer (or, for role Reviewer, the Review Officer) "
 	+ "role but are on no desk, so hold no position yet. Place one with POST /api/v1/officers. An "
 	+ "identity-provider login shows up here once the provider has granted the role. q matches "
-	+ "name or email. System Manager and Administrator accounts are never listed.",
+	+ "name or email. System Manager and Administrator accounts are never listed. "
+	+ "With include_keycloak, enabled Keycloak users who hold the role on this app's client (at the "
+	+ "top level, Desk Head too) and match q (username, name or email, up to 20) come first, and "
+	+ "identity-provider accounts without it are left out; officer_role is set for one who is already an officer or reviewer, and "
+	+ "keycloak_error says why Keycloak could not be searched. With keycloak_id, only that user is "
+	+ "returned, with registry_status and prefill: designation, department, area per level, "
+	+ "reports_to and phone from the Staff register.",
 	tags=["Administration"],
 	response_model=OfficerCandidateData,
 )
-def officer_candidates(role: str = "Officer", q: str | None = None, limit: int | str = 50, **kwargs):
-	"""Return the holders of the officer role who are on no desk."""
-	return success_response(
-		data={"candidates": service.list_candidates(role=role, q=q, limit=int(limit))},
-		message=_("Officer candidates retrieved"),
-	)
+def officer_candidates(
+	role: str = "Officer",
+	q: str | None = None,
+	limit: int | str = 50,
+	include_keycloak: bool = False,
+	keycloak_id: str | None = None,
+	level: str | None = None,
+	**kwargs,
+):
+	"""Return the accounts that can be made officers."""
+	if include_keycloak or keycloak_id:
+		check_rate_limit(f"rl:officer_directory:{frappe.session.user}", limit=60, seconds=60)
+	if keycloak_id:
+		data = {"candidates": [staff_directory.candidate(keycloak_id)]}
+	else:
+		data = {"candidates": service.list_candidates(role=role, q=q, limit=int(limit))}
+		if include_keycloak and q and len(q) >= 2:
+			data["candidates"], data["keycloak_error"] = staff_directory.add_keycloak_users(
+				data["candidates"], q, role, level
+			)
+	return success_response(data=data, message=_("Officer candidates retrieved"))
 
 
 # Registered before `/<officer>` so the dynamic route never captures "status-counts".
@@ -447,7 +500,8 @@ def get_officer(officer: str, **kwargs):
 	+ "false) the department is created too, refused when it already exists. reports_to is an L2 officer and is only for "
 	+ "an L1. The email must already have a login; an unknown email is a 404. The login keeps its own "
 	+ "password and roles and is given the officer or review role; a System Manager or Administrator "
-	+ "is never managed here.",
+	+ "is never managed here. With keycloak_id the person's Keycloak account, which must already hold "
+	+ "the role, is linked and placed; nothing is written to Keycloak.",
 	tags=["Administration"],
 	response_model=OfficerData,
 )
@@ -464,6 +518,7 @@ def create_officer(
 	status: str = "Active",
 	reports_to: str | None = None,
 	create_department: bool = False,
+	keycloak_id: str | None = None,
 	**kwargs,
 ):
 	"""Create an officer, department head or reviewer."""
@@ -488,6 +543,9 @@ def create_officer(
 	if is_unrestricted(caller) and role == "Officer" and not service.is_head(level):
 		if not service_categories:
 			field_errors(CreateOfficer, {"service_categories": "Required for a non-head officer"})
+	if keycloak_id:
+		# After the scope checks, so a refused caller creates no account.
+		fields["user_id"], fields["email"] = staff_directory.link_login(keycloak_id, role, level)
 	user_id = service.create(**fields)
 	return success_response(data={"officer": service.record(user_id)}, message=_("{0} created").format(role))
 

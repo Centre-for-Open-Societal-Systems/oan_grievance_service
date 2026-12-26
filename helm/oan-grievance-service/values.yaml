@@ -114,6 +114,14 @@ frappe:
       envVars: &frappeEnv
       - name: FRAPPE_STREAM_LOGGING
         value: "1"
+      # Secret of this app's own Keycloak client, for the officer search. Optional: without it the
+      # search lists Grievance accounts only.
+      - name: OAN_KEYCLOAK_CLIENT_SECRET
+        valueFrom:
+          secretKeyRef:
+            name: oan-grievance-keycloak-client
+            key: client_secret
+            optional: true
       - name: FRAPPE_SENTRY_DSN
         valueFrom:
           secretKeyRef:

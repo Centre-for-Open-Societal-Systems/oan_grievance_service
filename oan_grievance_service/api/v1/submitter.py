@@ -25,6 +25,9 @@ from oan_grievance_service.api.v1._schemas import PersonName
 from oan_grievance_service.grievance_management.doctype.grievance.grievance import (
 	MIN_DESCRIPTION_LENGTH,
 )
+from oan_grievance_service.grievance_management.doctype.grievance_attachment.grievance_attachment import (
+	upload_limits,
+)
 from oan_grievance_service.grievance_management.doctype.grievance_submitter_profile.grievance_submitter_profile import (
 	build_dedupe_key,
 	split_dedupe_key,
@@ -315,6 +318,8 @@ def options(
 	    preferred_languages: Supported notification languages
 	    phone_extensions: Country phone extensions / dialing prefixes (ISD codes)
 	    service_categories: Active service categories (e.g. Inputs, Schemes, Payments, etc.)
+	    upload_limits: Files and bytes one response or status may carry, the size of one file,
+	        and the accepted extensions
 	    grievance_types: Active grievance types (optionally filtered by service_category),
 	        each with is_sensitive (true when the case is handled confidentially and reached by link and PIN)
 	"""
@@ -330,6 +335,8 @@ def options(
 		# The wizard validates the description client-side before it submits; the
 		# server rule lives in services.identity and this is the same number.
 		"min_description_length": MIN_DESCRIPTION_LENGTH,
+		# The file pickers check against the limits the server enforces.
+		"upload_limits": upload_limits(),
 	}
 
 	should_include_phones = str(include_phone_extensions).lower() not in ("0", "false", "no")

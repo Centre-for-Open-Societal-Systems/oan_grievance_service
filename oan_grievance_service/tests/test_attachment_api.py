@@ -866,8 +866,8 @@ class TestListing(AttachmentAPITestCase):
 
 
 class TestLimits(AttachmentAPITestCase):
-	def test_a_case_cannot_carry_more_than_the_cap(self):
-		for i in range(attachment.MAX_ATTACHMENTS_PER_CASE):
+	def test_one_status_cannot_carry_more_than_the_cap(self):
+		for i in range(attachment.MAX_FILES_PER_UPLOAD):
 			self._send(f"file{i}.jpg", _jpeg())
 
 		result = self._send("one-too-many.jpg", _jpeg())
@@ -958,14 +958,12 @@ class TestMultiDocumentUpload(AttachmentAPITestCase):
 		initial_count = frappe.db.count("Grievance Attachment", {"grievance": self.grievance.name})
 		self.assertEqual(initial_count, 0)
 
-		# Attempt to upload 11 files in one batch -> exceeds limit 10
-		files_to_upload = [
-			(f"overflow{i}.jpg", _jpeg()) for i in range(attachment.MAX_ATTACHMENTS_PER_CASE + 1)
-		]
+		# Attempt to upload 6 files in one batch -> exceeds limit 5
+		files_to_upload = [(f"overflow{i}.jpg", _jpeg()) for i in range(attachment.MAX_FILES_PER_UPLOAD + 1)]
 		result = self._send_multiple(files_to_upload)
 		self.assertEqual(result["status"], "error")
 		err_str = str(result.get("details")) + str(result.get("message", ""))
-		self.assertIn("A grievance may carry at most 10 attachments", err_str)
+		self.assertIn("Attach at most 5 files at a time.", err_str)
 
 		# Verify atomic refusal: no attachments were created
 		current_count = frappe.db.count("Grievance Attachment", {"grievance": self.grievance.name})

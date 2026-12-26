@@ -112,13 +112,16 @@ def get_department_officers(
 	administrative_area: str | None = None,
 	exclude_user: str | None = None,
 	exclude_role_levels: set[str] | frozenset[str] | None = None,
+	sensitive: bool = False,
 ) -> list[dict]:
 	"""Retrieve active officers assigned to a department, optionally filtered by category/area.
 
 	Returns only what an officer picker needs: no email or reporting line. An officer
 	on several matching desks appears once, with their primary desk first.
 	`exclude_user` (the caller) is left out, so nobody is offered themselves. An officer
-	whose matching desk rows are all on one of `exclude_role_levels` is left out too.
+	whose matching desk rows are all on one of `exclude_role_levels` is left out too, as is
+	anyone who cannot be handed a case now (`permissions.can_take_case`): disabled, on leave
+	or, when `sensitive`, a Kebele-level officer.
 	"""
 	if not department and not service_category:
 		return []
@@ -126,6 +129,7 @@ def get_department_officers(
 	from oan_grievance_service.grievance_access_control.doctype.grievance_rbac_assignment.grievance_rbac_assignment import (
 		query_active_officer_assignments,
 	)
+	from oan_grievance_service.permissions import can_take_case
 	from oan_grievance_service.services.resolvers import resolve_administrative_area
 
 	resolved_area = (
@@ -159,7 +163,7 @@ def get_department_officers(
 		off["is_primary"] = bool(off.get("is_primary"))
 		unique[off["user_id"]] = off
 
-	return list(unique.values())
+	return [off for user, off in unique.items() if can_take_case(user, sensitive)]
 
 
 def get_identity_schemes() -> list[dict]:

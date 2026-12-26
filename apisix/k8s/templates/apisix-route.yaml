@@ -916,7 +916,7 @@ spec:
     - name: client-control
       enable: true
       config:
-        max_body_size: 15728640
+        max_body_size: 28311552
     - name: proxy-rewrite
       enable: true
       config:
@@ -975,7 +975,7 @@ spec:
     - name: client-control
       enable: true
       config:
-        max_body_size: 15728640
+        max_body_size: 28311552
     - name: proxy-rewrite
       enable: true
       config:

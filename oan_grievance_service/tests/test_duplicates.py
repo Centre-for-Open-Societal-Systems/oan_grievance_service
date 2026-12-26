@@ -805,3 +805,69 @@ class TestAskBeforeFiling(FrappeTestCase):
 			self._file(submitter=None, submitter_name="Anon", contact_mobile="+251911000001")["status"],
 			"success",
 		)
+
+	def test_skip_duplicate_check_bypasses_prompt_and_flagging_while_routing_runs(self):
+		from oan_grievance_service.services import routing
+
+		self._file()
+		with (
+			patch.object(duplicates, "enqueue_flagging") as mock_flag,
+			patch.object(routing, "enqueue_routing") as mock_route,
+		):
+			result = self._file(skip_duplicate_check=1)
+
+		self.assertEqual(result["status"], "success", msg=result)
+		self.assertEqual(len(self._filed()), 2)
+		mock_flag.assert_not_called()
+		mock_route.assert_called_once_with(self._filed()[-1])
+
+	def test_skip_duplicate_check_accepts_form_encoded_false_and_still_checks(self):
+		self._file()
+		result = self._file(skip_duplicate_check="false")
+
+		self.assertEqual(result["code"], "POSSIBLE_DUPLICATE", msg=result)
+		self.assertEqual(frappe.response.get("http_status_code"), 409)
+		self.assertEqual(len(self._filed()), 1)
+
+	def test_skip_duplicate_check_false_still_enqueues_flagging(self):
+		from oan_grievance_service.services import routing
+
+		frappe.db.set_single_value("Grievance Settings", "ask_before_filing_duplicate", 0)
+		self._file()
+		with (
+			patch.object(duplicates, "enqueue_flagging") as mock_flag,
+			patch.object(routing, "enqueue_routing") as mock_route,
+		):
+			result = self._file(skip_duplicate_check=0)
+
+		self.assertEqual(result["status"], "success", msg=result)
+		mock_flag.assert_called_once_with(self._filed()[-1])
+		mock_route.assert_called_once_with(self._filed()[-1])
+
+	def test_ivr_intake_never_enqueues_duplicate_flagging_even_with_description(self):
+		from oan_grievance_service.services import intake, routing
+
+		phone = "+251911223344"
+		created = []
+		try:
+			with (
+				patch.object(duplicates, "enqueue_flagging") as mock_flag,
+				patch.object(routing, "enqueue_routing") as mock_route,
+			):
+				doc, _submission, _attachments = intake.file_from_ivr(
+					phone_number=phone,
+					external_ref_id=f"dup-skip-{frappe.generate_hash(length=8)}",
+					description=FERTILIZER,
+				)
+				created.append(doc.name)
+
+			mock_flag.assert_not_called()
+			mock_route.assert_called_once_with(doc.name)
+		finally:
+			for name in created:
+				submitter = frappe.db.get_value("Grievance", name, "submitter")
+				discard_grievance(name)
+				if submitter and submitter != self.farmer:
+					frappe.delete_doc(
+						"Grievance Submitter Profile", submitter, force=True, ignore_permissions=True
+					)

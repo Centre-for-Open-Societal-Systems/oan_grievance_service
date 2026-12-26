@@ -73,7 +73,7 @@ class IvrGrievanceRequest(BaseModel):
 @handle_api_errors
 @require_permission("Grievance", "create")
 def ivr_grievance(**kwargs):
-	"""Send JSON, or multipart/form-data to attach the call's audio (MP3, up to 10 MB).
+	"""Send JSON, or multipart/form-data to attach the call's audio (MP3, up to 5 MB).
 
 	Files the call under the default category and type, on the IVR Helpline channel, for an
 	Individual Farmer profile made from the number (an existing one is reused). Fayda ID, area
