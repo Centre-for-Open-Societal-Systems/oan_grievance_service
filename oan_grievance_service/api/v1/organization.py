@@ -22,6 +22,7 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	page_meta,
+	require_capability,
 	require_permission,
 	success_response,
 	validate_request,
@@ -29,6 +30,7 @@ from oan_auth_service.api.utils import (
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
 
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, blank_to_none
+from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import organization as service
 from oan_grievance_service.services.identity import REGISTRATION_PATTERN
 
@@ -256,6 +258,7 @@ def update_my_organization(**kwargs):
 @route("", methods=("GET",), summary="List organizations", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance Organization", "report")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(ListOrganizations)
 @api_doc(
 	summary="List organizations",
@@ -277,6 +280,7 @@ def list_organizations(**kwargs):
 @route("/<org_id>", methods=("GET",), summary="Get an organization", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance Organization", "report")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(OrganizationRef)
 @api_doc(
 	summary="Get an organization",
@@ -299,6 +303,7 @@ def get_organization(org_id: str, **kwargs):
 )
 @handle_api_errors
 @require_permission("Grievance Organization", "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(SetOrganizationStatus)
 @api_doc(
 	summary="Set an organization's verification status",

@@ -26,6 +26,7 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	page_meta,
+	require_capability,
 	require_permission,
 	success_response,
 	to_tz_aware_iso,
@@ -35,6 +36,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, blank_to_none
 from oan_grievance_service.services import classification
+from oan_grievance_service.services import constants as C
 from oan_grievance_service.services.administrative_area import external_area_ids
 from oan_grievance_service.services.resolvers import resolve_administrative_area, resolve_service_category
 
@@ -348,6 +350,7 @@ def _list_filters(
 @route("", methods=("GET",), summary="List SLA rules", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance SLA Rule", "report")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(ListSlaRules)
 @api_doc(
 	summary="List SLA rules",
@@ -405,6 +408,7 @@ CLUSTER_NOTE = (
 @route("/clusters", methods=("GET",), summary="List SLA rule clusters", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance SLA Rule", "report")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(ListSlaRuleClusters)
 @api_doc(
 	summary="List SLA rule clusters",
@@ -445,6 +449,7 @@ def list_clusters(
 @route("/clusters/<rule_id>", methods=("PATCH",), summary="Update an SLA rule cluster", tier="officer-core")
 @handle_api_errors
 @require_permission(RULE, "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(UpdateSlaRuleCluster, exclude_unset=True)
 @api_doc(
 	summary="Update an SLA rule cluster",
@@ -521,6 +526,7 @@ def update_cluster(rule_id: str, **kwargs):
 @route("/clusters/<rule_id>", methods=("DELETE",), summary="Delete an SLA rule cluster", tier="officer-core")
 @handle_api_errors
 @require_permission(RULE, "delete")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(RuleRef)
 @api_doc(
 	summary="Delete an SLA rule cluster",
@@ -542,6 +548,7 @@ def delete_cluster(rule_id: str, **kwargs):
 @route("/<rule_id>", methods=("GET",), summary="Get an SLA rule", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance SLA Rule", "report")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(RuleRef)
 @api_doc(
 	summary="Get an SLA rule",
@@ -560,6 +567,7 @@ def get_rule(rule_id: str, **kwargs):
 @route("", methods=("POST",), summary="Create an SLA rule", tier="officer-core")
 @handle_api_errors
 @require_permission(RULE, "create")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(CreateSlaRule)
 @api_doc(
 	summary="Create an SLA rule",
@@ -597,6 +605,7 @@ def create_rule(service_category: str, grievance_types: list[str] | None = None,
 @route("/<rule_id>", methods=("PATCH",), summary="Update an SLA rule", tier="officer-core")
 @handle_api_errors
 @require_permission(RULE, "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(UpdateSlaRule, exclude_unset=True)
 @api_doc(
 	summary="Update an SLA rule",
@@ -623,6 +632,7 @@ def update_rule(rule_id: str, **kwargs):
 @route("/<rule_id>", methods=("DELETE",), summary="Delete an SLA rule", tier="officer-core")
 @handle_api_errors
 @require_permission(RULE, "delete")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(RuleRef)
 @api_doc(
 	summary="Delete an SLA rule",

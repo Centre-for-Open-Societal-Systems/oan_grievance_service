@@ -49,6 +49,7 @@ from oan_auth_service.api.utils import (
 	error_response,
 	handle_api_errors,
 	parse_multi_value,
+	require_capability,
 	require_permission,
 	success_response,
 )
@@ -229,6 +230,7 @@ def _is_admin():
 @api_doc(summary="Dashboard charts (Grievance Admin, Grievance Officer)", tags=["Dashboard Charts"])
 @handle_api_errors
 @require_permission("Grievance", "report")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 def get_charts(charts: str | None = None, **kwargs):
 	"""Several charts in one round trip, each built and cached on its own.
 

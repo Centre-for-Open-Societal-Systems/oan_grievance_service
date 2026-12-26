@@ -235,6 +235,21 @@ level codes (`L1`/`L2`/`L3` → rung id in `services/officer.py::LEVEL_CODES`) s
 mapping on purpose: deriving them by chain position would shift their meaning if a rung were
 inserted.
 
+### The officer desk capability
+
+`grievance.officer_desk` (`permissions.holds_officer_desk`) is what admits a user to the staff
+portal. It holds for a user with a live officer row on a live desk (active, within its effective
+dates; a Review Officer's and an officer's on leave count), or with write on Grievance Role Level,
+so an administrator needs no desk. `GET /api/v1/auth/me` lists it as
+`capability:grievance.officer_desk`, and it is computed per request, so adding or removing a desk
+applies on the next call.
+
+`require_capability` guards the register-wide staff endpoints (officers, desks, positions, role
+levels, SLA rules and policy, notification and response templates, the multi-chart dashboard,
+organisation verification, submitter blocking, taxonomy writes, service provider sync). It does
+not guard case-level endpoints: a Development Agent acts on a case from the agent portal without a
+desk, and the record checks decide there.
+
 ## 6. Submitter privacy
 
 ### Reassignment timeline (`GrievanceChangeRequest.record_on_timeline`)
