@@ -539,7 +539,14 @@ def route_grievance_job(grievance_name: str) -> None:
 	doc = frappe.get_doc("Grievance", grievance_name)
 	if doc.workflow_state != C.STATE_SUBMITTED or doc.assigned_to:
 		return
-	apply_routing(doc)
+	try:
+		apply_routing(doc)
+	except Exception as e:
+		# Postgres serialization_failure: another job (the receipt email writes `_comments`) committed
+		# to the row first. Core retries deadlocks and lock timeouts only.
+		if getattr(e, "pgcode", None) != "40001":
+			raise
+		raise frappe.RetryBackgroundJobError from e
 
 
 def drain_routing_queue(limit: int = 50) -> int:

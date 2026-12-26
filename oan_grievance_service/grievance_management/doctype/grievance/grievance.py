@@ -511,6 +511,14 @@ class Grievance(Document):
 		self.flags.reassignment = reassignment.is_reassignment(request)
 		self.save(ignore_permissions=True)
 
+		# A case that routing left unassigned has an officer now.
+		if self.workflow_state == C.STATE_SUBMITTED and self.assigned_to:
+			from oan_grievance_service.services import lifecycle
+
+			# The transition saves again; the request's side effects must not run a second time.
+			self.flags.change_request = self.flags.change_request_doc = self.flags.reassignment = None
+			lifecycle.transition(self, "Assign", reason=request.reason or request.subject, automated=True)
+
 	def reject_change_request(self, request):
 		"""A rejected change request records the decision note and timeline."""
 		pass
