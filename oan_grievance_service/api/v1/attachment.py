@@ -277,16 +277,24 @@ def prepare_uploads(case_name: str | None, known_checksums=(), changes_status=Fa
 		else set()
 	)
 	prepared = []
+	in_request = {}
 	for upload in uploads:
 		validated = scanning.validate_upload(upload.file_name, upload.content)
 		cleaned = scanning.strip_location_metadata(upload.content, validated.mime_type)
 		checksum = scanning.sha256_of(cleaned)
+		if checksum in in_request:
+			frappe.throw(
+				_("{0} is identical to {1}. Remove one and try again.").format(
+					frappe.bold(upload.file_name), frappe.bold(in_request[checksum])
+				),
+				title=_("Same File Added Twice"),
+			)
 		if checksum in on_case or checksum in known:
 			frappe.throw(
 				_("{0} has already been attached to this grievance.").format(frappe.bold(upload.file_name)),
 				title=_("Duplicate File"),
 			)
-		known.add(checksum)
+		in_request[checksum] = upload.file_name
 		prepared.append(
 			{
 				"file_name": validated.file_name,
