@@ -408,7 +408,7 @@ def officer_candidates(
 ):
 	"""Return the accounts that can be made officers."""
 	if include_keycloak or keycloak_id:
-		check_rate_limit(f"rl:officer_directory:{frappe.session.user}", limit=60, seconds=60)
+		check_rate_limit(f"rl:officer_directory:{frappe.session.user}", limit=60, window=60)
 	if keycloak_id:
 		data = {"candidates": [staff_directory.candidate(keycloak_id)]}
 	else:
