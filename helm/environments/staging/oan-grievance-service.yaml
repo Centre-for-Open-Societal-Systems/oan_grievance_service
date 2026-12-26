@@ -43,8 +43,9 @@ frappe:
     values:
       host_name: https://grievance-service.qa.oanstaging.com
     # Seed data from openg2p-data oan-seed. The image holds the master and demo packs (built from ci/seed); only master is loaded. Add demo to packs to load the demo users and providers.
+    # Off: QA's site is already loaded and its geography now comes from the MDS sync. Turn on to load a new site.
     seed:
-      enabled: true
+      enabled: false
       packs: master
       image:
         repository: 379220350808.dkr.ecr.ap-south-1.amazonaws.com/eoan/oan-grievance-service/grievance-seed
