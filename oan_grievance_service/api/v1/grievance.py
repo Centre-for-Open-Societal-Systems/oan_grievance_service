@@ -2410,6 +2410,34 @@ def summary(mine: str | None = None):
 	)
 
 
+def _target_type(case, category, grievance_type) -> str | None:
+	"""The type the case will have after moving to `category`, as `reassignment.resolve` picks
+	it: the one named, the current one in the same category, or the category's only one.
+	"""
+	if grievance_type:
+		return resolve_grievance_type(grievance_type) or grievance_type
+	if category == case.service_category:
+		return case.grievance_type
+	types = frappe.get_all(
+		"Grievance Type", filters={"service_category": category, "is_active": 1}, pluck="name"
+	)
+	return types[0] if len(types) == 1 else None
+
+
+def _levels_below_entry(grievance_type) -> set[str]:
+	"""Rungs under the type's `entry_role_level`, which a reassignment would refuse."""
+	from oan_grievance_service.grievance_masters.doctype.grievance_role_level.grievance_role_level import (
+		GrievanceRoleLevel,
+	)
+
+	entry = grievance_type and frappe.db.get_value("Grievance Type", grievance_type, "entry_role_level")
+	chain = GrievanceRoleLevel.get_chain()
+	floor = next((rung.level_order for rung in chain if rung.name == entry), None)
+	if floor is None:
+		return set()
+	return {rung.name for rung in chain if rung.level_order < floor}
+
+
 def _moves_to_sensitive(case, category, grievance_type) -> bool:
 	"""Whether the case will be sensitive after moving to `category` and `grievance_type`.
 
@@ -2460,7 +2488,7 @@ def options(
 	    ticket_number (str, optional): The case being reassigned. Scopes officers to its region
 	        and category and leaves out the category admin.
 	    grievance_type (str, optional): With `ticket_number`, the type the case is moving to,
-	        which decides whether it will be sensitive.
+	        which decides whether it will be sensitive and the lowest level that may take it.
 
 	Returns:
 	    departments: Departments with a staffed desk
@@ -2478,11 +2506,16 @@ def options(
 	is offered nobody above the next staffed rung up.
 
 	Officers who are disabled or on leave are never listed, nor are Kebele-level officers
-	when the case is, or is moving to, a sensitive type.
+	when the case is, or is moving to, a sensitive type, nor officers below the type's entry
+	level. Only the officers one rung above and one rung below the case's current rung are
+	listed, or the next rung further in that direction when the adjacent one has nobody
+	eligible. A case raised in a Kebele counts only that Kebele's officers on the first rung.
 	"""
 	cat = service_category or category
 	exclude_role_levels = None
 	sensitive = False
+	target_type = None
+	case = None
 	if ticket_number and permissions.is_staff():
 		from oan_grievance_service.grievance_access_control.doctype.grievance_rbac_assignment.grievance_rbac_assignment import (
 			top_rung,
@@ -2496,6 +2529,8 @@ def options(
 			case, frappe.session.user, find_department(department), cat
 		)
 		sensitive = _moves_to_sensitive(case, cat, grievance_type)
+		target_type = _target_type(case, cat, grievance_type)
+		exclude_role_levels |= _levels_below_entry(target_type)
 	# One lookup serves both lists, so a short name works for either. An unknown department
 	# matches nothing: no categories and no officers, and no further queries.
 	department_id = find_department(department)
@@ -2518,6 +2553,8 @@ def options(
 			exclude_user=frappe.session.user,
 			exclude_role_levels=exclude_role_levels,
 			sensitive=sensitive,
+			grievance_type=target_type,
+			case=case,
 		)
 
 	return success_response(data=data, message=_("Grievance options fetched successfully"))

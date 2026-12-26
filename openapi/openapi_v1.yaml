@@ -1819,19 +1819,23 @@ paths:
         \ Administrative area to scope officer assignments.\n    ticket_number (str, optional): The case\
         \ being reassigned. Scopes officers to its region\n        and category and leaves out the category\
         \ admin.\n    grievance_type (str, optional): With `ticket_number`, the type the case is moving\
-        \ to,\n        which decides whether it will be sensitive.\n\nReturns:\n    departments: Departments\
-        \ with a staffed desk\n    statuses: Grievance lifecycle statuses with metadata\n    service_categories:\
-        \ Active service categories with a staffed desk (only the department's when `department` is given)\n\
-        \    grievance_types: Active grievance types (optionally filtered by service_category),\n    \
-        \    each with is_sensitive (true when the case is handled confidentially and reached by link\
-        \ and PIN)\n    submission_channels: Active intake channels\n    officers: Active officers under\
-        \ the specified department and/or service category (staff only, present only if either is passed)\n\
-        \nWith `ticket_number` the officers are the assignees that case can be reassigned to: only\nofficers\
-        \ whose region covers the case's administrative area (the case's own area wins over\n`administrative_area`),\
-        \ in the case's category unless another is named, and never the\ncategory admin (the top rung),\
-        \ who is not an assignee for a reassignment. A caller on a rung\nis offered nobody above the next\
-        \ staffed rung up.\n\nOfficers who are disabled or on leave are never listed, nor are Kebele-level\
-        \ officers\nwhen the case is, or is moving to, a sensitive type."
+        \ to,\n        which decides whether it will be sensitive and the lowest level that may take it.\n\
+        \nReturns:\n    departments: Departments with a staffed desk\n    statuses: Grievance lifecycle\
+        \ statuses with metadata\n    service_categories: Active service categories with a staffed desk\
+        \ (only the department's when `department` is given)\n    grievance_types: Active grievance types\
+        \ (optionally filtered by service_category),\n        each with is_sensitive (true when the case\
+        \ is handled confidentially and reached by link and PIN)\n    submission_channels: Active intake\
+        \ channels\n    officers: Active officers under the specified department and/or service category\
+        \ (staff only, present only if either is passed)\n\nWith `ticket_number` the officers are the\
+        \ assignees that case can be reassigned to: only\nofficers whose region covers the case's administrative\
+        \ area (the case's own area wins over\n`administrative_area`), in the case's category unless another\
+        \ is named, and never the\ncategory admin (the top rung), who is not an assignee for a reassignment.\
+        \ A caller on a rung\nis offered nobody above the next staffed rung up.\n\nOfficers who are disabled\
+        \ or on leave are never listed, nor are Kebele-level officers\nwhen the case is, or is moving\
+        \ to, a sensitive type, nor officers below the type's entry\nlevel. Only the officers one rung\
+        \ above and one rung below the case's current rung are\nlisted, or the next rung further in that\
+        \ direction when the adjacent one has nobody\neligible. A case raised in a Kebele counts only\
+        \ that Kebele's officers on the first rung."
       operationId: get_api_v1_grievances_options
       responses:
         '200':
