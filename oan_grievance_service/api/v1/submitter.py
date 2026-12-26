@@ -12,9 +12,6 @@ from oan_auth_service.api.utils import (
 )
 from pydantic import BaseModel, Field
 
-from oan_grievance_service.grievance_management.doctype.grievance_attachment.grievance_attachment import (
-	upload_limits,
-)
 from oan_grievance_service.api.v1._options import (
 	get_grievance_types,
 	get_identity_schemes,
@@ -27,6 +24,9 @@ from oan_grievance_service.api.v1._options import (
 from oan_grievance_service.api.v1._schemas import PersonName
 from oan_grievance_service.grievance_management.doctype.grievance.grievance import (
 	MIN_DESCRIPTION_LENGTH,
+)
+from oan_grievance_service.grievance_management.doctype.grievance_attachment.grievance_attachment import (
+	upload_limits,
 )
 from oan_grievance_service.grievance_management.doctype.grievance_submitter_profile.grievance_submitter_profile import (
 	build_dedupe_key,
