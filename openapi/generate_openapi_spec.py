@@ -1038,6 +1038,10 @@ data(
 			"label": S(description="Localized action label"),
 			"requires_reason": B(description="Always true: every action carries a reason"),
 			"requires_rating": B(description="True if the action accepts a rating (e.g. Close Case)"),
+			"user_type": S(
+				description="The view the action belongs to: the submitter's own move, or an officer's",
+				enum=["submitter", "staff"],
+			),
 		},
 		required=["action", "label", "requires_reason"],
 	),
@@ -1393,6 +1397,16 @@ QP: dict[str, list[dict[str, Any]]] = {
 			"description": "Administrative area ID to filter officer assignments",
 		},
 	],
+	"GrievanceSummary": [
+		{
+			"name": "mine",
+			"in": "query",
+			"required": False,
+			"schema": S(),
+			"description": "1: count only grievances the caller filed, that are for their profile, "
+			"or that they assisted with.",
+		},
+	],
 	"AdministrativeAreas": [
 		{
 			"name": "parent",
@@ -1744,6 +1758,8 @@ PATH_PARAM_DOCS = {
 # ---------------------------------------------------------------------------
 def query_parameters_for(func_name: str, path: str, method: str) -> list[dict[str, Any]]:
 	"""Query string of the few GET routes that read it without a request model."""
+	if func_name == "summary":
+		return QP["GrievanceSummary"]
 	if func_name == "get_areas":
 		return QP["AdministrativeAreas"]
 	if func_name == "options" and "submitters" in path:

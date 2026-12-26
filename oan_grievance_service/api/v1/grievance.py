@@ -175,6 +175,10 @@ class ListGrievancesRequest(PageParams):
 	is_escalated: bool | str | int | None = None
 	is_anonymous: bool | str | int | None = None
 	submitter: str | None = None
+	mine: bool | str | int | None = Field(
+		None,
+		description="1: only grievances the caller filed, that are for their profile, or that they assisted with.",
+	)
 	farmer_id: FarmerId | None = Field(
 		None,
 		title=N_("Farmer ID"),
@@ -548,6 +552,7 @@ def list_grievances(
 	is_escalated: bool | str | int | None = None,
 	is_anonymous: bool | str | int | None = None,
 	submitter: str | None = None,
+	mine: bool | str | int | None = None,
 	farmer_id: str | None = None,
 	from_date: str | None = None,
 	to_date: str | None = None,
@@ -619,6 +624,9 @@ def list_grievances(
 
 	if farmer_id:
 		filters.extend(permissions.farmer_filters(farmer_id))
+
+	if _is_set(mine):
+		filters.extend(permissions.mine_filters())
 
 	if is_anonymous is not None:
 		val = 1 if str(is_anonymous).lower() in ("1", "true", "yes") else 0
@@ -981,8 +989,17 @@ def _assert_can_act_as_officer(doc, user=None):
 		)
 
 
+def _is_set(flag) -> bool:
+	"""Whether a query flag is on."""
+	return str(flag).lower() in ("1", "true", "yes")
+
+
 def _get_available_actions_for_user(doc):
-	"""List actions available to the current user on this grievance with localized labels."""
+	"""List actions available to the current user on this grievance with localized labels.
+
+	Each carries the `user_type` it belongs to, so a person who is both a submitter and an
+	officer can be shown one view's actions at a time.
+	"""
 	if not permissions.has_grievance_permission(doc, "write"):
 		return []
 
@@ -999,7 +1016,8 @@ def _get_available_actions_for_user(doc):
 			continue
 		if act == "Reopen" and sla.reopen_window_closed(doc):
 			continue
-		if not can_act_officer and not _is_submitter_transition(doc, act):
+		submitter_move = _is_submitter_transition(doc, act)
+		if not can_act_officer and not submitter_move:
 			continue
 		result.append(
 			{
@@ -1008,6 +1026,7 @@ def _get_available_actions_for_user(doc):
 				"label": _(act),
 				"requires_reason": act in ACTIONS_REQUIRING_REASON,
 				"requires_rating": act in ACTIONS_REQUIRING_RATING,
+				"user_type": "submitter" if submitter_move else "staff",
 			}
 		)
 
@@ -2374,16 +2393,19 @@ def _load(ticket_number, ptype="read"):
 @route("/summary", methods=("GET",), summary="KPI cards summarising grievance status", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance", "read")
-def summary():
+def summary(mine: str | None = None):
 	"""Counts of visible grievances on each queue status card.
 
 	The cards are All, Submitted, Reopened, In Progress, More Info Needed,
 	Rejected, Resolved and Closed. Officers also get an Assigned card. Any other workflow
 	state is counted under In Progress. Each card includes its display order and
 	whether the workflow treats it as terminal (no per-card default).
+
+	`mine=1` counts only the caller's own cases, as on the list.
 	"""
+	filters = permissions.mine_filters() if _is_set(mine) else None
 	return success_response(
-		data={"cards": get_status_summary()},
+		data={"cards": get_status_summary(filters)},
 		message=_("Grievance status summary fetched successfully"),
 	)
 

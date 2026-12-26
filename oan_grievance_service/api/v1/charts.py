@@ -59,7 +59,6 @@ from oan_grievance_service.services import dashboard
 
 route = prefixed("/api/v1")
 
-ADMIN_ROLES = [C.ROLE_ADMIN, "System Manager", "Administrator"]
 MAX_CHARTS = 20
 MAX_SPAN_DAYS = 731
 LIMITS = {"region": 100, "service_category": 50, "assigned_dept": 100}
@@ -215,7 +214,8 @@ def _invalid(e):
 
 
 def _is_admin():
-	return bool(set(frappe.get_roles()) & set(ADMIN_ROLES))
+	"""The admin view, every department included: `view_all_departments` on Grievance."""
+	return bool(frappe.has_permission("Grievance", "view_all_departments"))
 
 
 @route(

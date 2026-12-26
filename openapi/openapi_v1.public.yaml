@@ -568,6 +568,18 @@ paths:
           type: string
           default: null
           nullable: true
+      - name: mine
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: string
+          - type: integer
+          default: null
+          nullable: true
+        description: '1: only grievances the caller filed, that are for their profile, or that they assisted
+          with.'
       - name: farmer_id
         in: query
         required: false
@@ -1626,7 +1638,10 @@ paths:
 
         state is counted under In Progress. Each card includes its display order and
 
-        whether the workflow treats it as terminal (no per-card default).'
+        whether the workflow treats it as terminal (no per-card default).
+
+
+        `mine=1` counts only the caller''s own cases, as on the list.'
       operationId: get_api_v1_grievances_summary
       responses:
         '200':
@@ -1665,6 +1680,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StandardErrorResponse'
+      parameters:
+      - name: mine
+        in: query
+        required: false
+        schema:
+          type: string
+        description: '1: count only grievances the caller filed, that are for their profile, or that they
+          assisted with.'
       security:
       - BearerAuth: []
   /v1/grievances/options:
@@ -10668,6 +10691,12 @@ components:
         requires_rating:
           type: boolean
           description: True if the action accepts a rating (e.g. Close Case)
+        user_type:
+          type: string
+          description: 'The view the action belongs to: the submitter''s own move, or an officer''s'
+          enum:
+          - submitter
+          - staff
       required:
       - action
       - label

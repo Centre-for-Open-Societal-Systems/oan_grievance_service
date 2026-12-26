@@ -472,7 +472,7 @@ def expand_status_filter(values: list[str]) -> list[str] | None:
 	return seen
 
 
-def get_status_summary() -> list[dict]:
+def get_status_summary(filters: list | None = None) -> list[dict]:
 	"""Counts for the KPI cards, limited to grievances the caller is allowed to see.
 
 	A workflow state that is not one of the caller's cards is
@@ -481,6 +481,7 @@ def get_status_summary() -> list[dict]:
 	"""
 	rows = frappe.get_list(
 		"Grievance",
+		filters=filters,
 		fields=["status", {"COUNT": "*", "as": "total"}],
 		group_by="status",
 	)
