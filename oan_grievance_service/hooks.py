@@ -143,6 +143,10 @@ scheduler_events = {
 # with grievance profile data. Submitter profile registration is handled via REST API.
 
 on_user_profile = ["oan_grievance_service.api.v1.profile.resolve_user_profile_hook"]
+
+# DocTypes of other apps whose rights `/api/v1/auth/me` lists beside this app's own. The UI shows
+# the notification template screens from the Notification rights.
+oan_auth_permission_doctypes = ["Notification"]
 on_user_registered = ["oan_grievance_service.api.v1.profile.on_user_registered_hook"]
 oan_auth_on_delegated_login = [
 	"oan_grievance_service.api.v1.profile.on_delegated_login_hook",

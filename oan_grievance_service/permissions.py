@@ -148,6 +148,21 @@ def farmer_filters(farmer_id, user=None):
 	return filters
 
 
+def mine_filters(user=None):
+	"""`frappe.get_list` filters for the cases that are `user`'s own: filed by them, for their
+	profile, or assisted by them. It narrows what is listed; the permission conditions still apply.
+
+	A filter list cannot hold this OR next to a search's `or_filters`, so the cases are named.
+	"""
+	user = user or frappe.session.user
+	any_of = [["owner", "=", user], ["assisted_by_officer", "=", user]]
+	profiles = profiles_of(user)
+	if profiles:
+		any_of.append(["submitter", "in", profiles])
+	names = frappe.get_all("Grievance", or_filters=any_of, pluck="name")
+	return [["name", "in", names or [""]]]
+
+
 def is_kebele_level_officer(user=None) -> bool:
 	"""Whether every active desk seat of `user` is at Kebele level or below.
 
