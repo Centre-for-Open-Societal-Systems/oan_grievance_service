@@ -494,56 +494,46 @@ def has_grievance_permission(doc, ptype="read", user=None):
 	return ptype == "read" and _scope_covers(doc, officer_case_scopes(user))
 
 
-def _is_first_rung_on_case(user, doc) -> bool:
-	"""Whether `user` sits on the lowest active rung of the escalation chain for `doc`."""
+def _is_at_first_rung(doc) -> bool:
+	"""Whether the case is held on the lowest active rung of the escalation chain."""
 	from oan_grievance_service.grievance_masters.doctype.grievance_role_level.grievance_role_level import (
 		GrievanceRoleLevel,
 	)
 	from oan_grievance_service.services.sla import rung_on_case
 
 	chain = GrievanceRoleLevel.get_chain()
-	first_rung = chain[0].name if chain else None
-	return bool(first_rung) and rung_on_case(user, doc) == first_rung
+	# `rung_on_case` is None for an unassigned case, which is then not at the first rung.
+	return bool(chain) and rung_on_case(doc.get("assigned_to"), doc) == chain[0].name
 
 
 def can_act_as_officer(user, doc) -> bool:
 	"""Whether `user` may take officer actions on `doc`.
 
-	Admins (`UNRESTRICTED_ROLES`) always pass, matching the rest of this module.
-	A regular officer must hold `ROLE_OFFICER`, not be barred from a sensitive case,
-	and oversee `doc` (assigned to them, or above the assignee on a covering desk).
+	Whoever may edit the escalation chain (write on Grievance Role Level) always passes.
+	Anyone else must not be barred from a sensitive case, and must oversee `doc`
+	(assigned to them, or above the assignee on a covering desk). What an officer role
+	may do is left to the Workflow and DocPerms.
 
-	If `user` filed `doc` on someone else's behalf (`assisted_by_officer == user`),
-	they may act as an officer only while they are the current assignee, the case has
-	not been escalated, and they hold the lowest active rung on the case.
+	If `user` filed `doc` on someone else's behalf (`assisted_by_officer == user`), the
+	case must also be unescalated and held on the lowest active rung.
 	"""
 	user = user or frappe.session.user
-	roles = set(frappe.get_roles(user))
 
-	if roles & UNRESTRICTED_ROLES:
+	if frappe.has_permission("Grievance Role Level", "write", user=user):
 		return True
 
-	if ROLE_OFFICER not in roles or _barred_from_sensitive(doc, user):
-		return False
-
-	if not oversees(user, doc):
+	if _barred_from_sensitive(doc, user) or not oversees(user, doc):
 		return False
 
 	if doc.get("assisted_by_officer") == user:
-		return (
-			doc.get("assigned_to") == user and not doc.get("escalated") and _is_first_rung_on_case(user, doc)
-		)
+		return not doc.get("escalated") and _is_at_first_rung(doc)
 
 	return True
 
 
 def is_blocked_filer(user, doc) -> bool:
-	"""Whether `user` is an officer who filed `doc` for someone else and may not act on it now."""
-	return (
-		doc.get("assisted_by_officer") == user
-		and ROLE_OFFICER in frappe.get_roles(user)
-		and not can_act_as_officer(user, doc)
-	)
+	"""Whether `user` filed `doc` for someone else and may not act on it as an officer."""
+	return doc.get("assisted_by_officer") == user and not can_act_as_officer(user, doc)
 
 
 def officer_write_check(user=None):

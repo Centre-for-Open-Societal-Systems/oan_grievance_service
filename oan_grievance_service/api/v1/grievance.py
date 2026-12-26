@@ -963,15 +963,12 @@ def _check_rejection_length(reason, action_taken=None, resolution_summary=None):
 
 
 def _is_submitter_transition(doc, action_name: str) -> bool:
-	"""Whether `action_name` from `doc`'s current state is allowed for a submitter role."""
+	"""Whether the Workflow marks `action_name` from `doc`'s state as the submitter's move."""
 	from frappe.model.workflow import get_workflow
 
-	workflow = get_workflow(doc.doctype)
 	return any(
-		row.state == doc.workflow_state
-		and row.action == action_name
-		and row.allowed in permissions.SUBMITTER_ROLES
-		for row in workflow.transitions
+		row.state == doc.workflow_state and row.action == action_name and row.get(C.SUBMITTER_MOVE_FIELD)
+		for row in get_workflow(doc.doctype).transitions
 	)
 
 

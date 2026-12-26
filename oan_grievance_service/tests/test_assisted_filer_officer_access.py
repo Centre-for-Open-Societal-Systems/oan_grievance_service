@@ -4,9 +4,9 @@
 """Access rules when an assisted submitter also holds the Grievance Officer role.
 
 A user who filed a grievance on a farmer's behalf (`assisted_by_officer == user`) keeps
-submitter rights on non-sensitive cases, but may take officer actions only when they
-are the current assignee, the case is not escalated, and they sit on the lowest active
-rung of `GrievanceRoleLevel.get_chain()`.
+submitter moves on non-sensitive cases, but may take officer actions only when they oversee
+the case, it is not escalated, and it is held on the lowest active rung of
+`GrievanceRoleLevel.get_chain()`.
 """
 
 import inspect
@@ -249,13 +249,11 @@ class TestAssistedFilerOfficerAccess(FrappeTestCase):
 		self.assertFalse(permissions.can_act_as_officer(self.l2_filer, case))
 		self.assertEqual(self._available_action_names(case, self.l2_filer), [])
 
-	def test_higher_rung_filer_supervising_assignee_is_blocked(self):
-		case = self._case(
-			filer=self.l2_filer,
-			assigned_to=self.other_officer,
-			state=C.STATE_ASSIGNED,
-			escalated=0,
-		)
+	def test_higher_rung_filer_supervising_a_first_rung_case(self):
+		case = self._case(filer=self.l2_filer, assigned_to=self.other_officer)
+		self.assertTrue(permissions.can_act_as_officer(self.l2_filer, case))
+
+		case.db_set("escalated", 1)
 		self.assertFalse(permissions.can_act_as_officer(self.l2_filer, case))
 		self.assertEqual(self._available_action_names(case, self.l2_filer), [])
 
