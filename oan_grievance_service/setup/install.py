@@ -108,6 +108,10 @@ WORKFLOW_TRANSITIONS = [
 	(C.STATE_RESOLVED, "Auto Close", C.STATE_CLOSED, SYSTEM_ROLES),
 ]
 
+# The moves above that are the submitter's own. Written onto the Workflow's transition rows,
+# which is where the app reads it from.
+SUBMITTER_MOVES = ("Submitter Reply", "Reopen", "Close Case")
+
 ORG_WORKFLOW_NAME = "Organization Workflow"
 ORG_ADMIN_ROLES = (C.ROLE_ADMIN, "System Manager")
 
@@ -889,6 +893,8 @@ def seed_workflow():
 	truth: a row removed from them must disappear from the engine too.
 	"""
 	seed_roles()
+	# Here as well as in `seed_all`: patches rebuild the workflow on their own.
+	seed_submitter_move_field()
 	for state, style, _sla in WORKFLOW_STATES:
 		if not frappe.db.exists("Workflow State", state):
 			frappe.get_doc(
@@ -944,6 +950,7 @@ def seed_workflow():
 					"next_state": to_state,
 					"allowed": role,
 					"allow_self_approval": 1,
+					C.SUBMITTER_MOVE_FIELD: int(action in SUBMITTER_MOVES),
 				},
 			)
 
@@ -999,6 +1006,27 @@ def seed_organization_workflow():
 
 	workflow.save(ignore_permissions=True)
 	return workflow.name
+
+
+def seed_submitter_move_field():
+	"""Which moves of a Workflow are the submitter's, on core Workflow Transition."""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_field
+
+	name = f"Workflow Transition-{C.SUBMITTER_MOVE_FIELD}"
+	if frappe.db.exists("Custom Field", name):
+		return []
+
+	create_custom_field(
+		"Workflow Transition",
+		{
+			"fieldname": C.SUBMITTER_MOVE_FIELD,
+			"label": "Submitter Move",
+			"fieldtype": "Check",
+			"insert_after": "allowed",
+			"description": "The submitter's own move. Unchecked moves are officer actions.",
+		},
+	)
+	return [name]
 
 
 def seed_sla_category_field():
