@@ -929,15 +929,6 @@ data(
 	),
 )
 
-data(
-	"DeleteAttachmentData",
-	OBJ(
-		{"deleted": B(description="True if attachment was successfully deleted")},
-		required=["deleted"],
-		description="Confirmation of attachment removal",
-	),
-)
-
 # Change Requests
 data(
 	"ChangeItem",
@@ -1313,9 +1304,6 @@ ENVELOPES = {
 	"AttachmentDownloadResponse": make_envelope(
 		"AttachmentDownloadData", description="Attachment download URL response"
 	),
-	"DeleteAttachmentResponse": make_envelope(
-		"DeleteAttachmentData", description="Attachment deletion response"
-	),
 	"CategoryAssignmentResponse": make_envelope(
 		"CategoryAssignmentData", description="Category assignment response"
 	),
@@ -1625,7 +1613,6 @@ def _determine_response(func_name: str, path: str, method: str) -> str | None:
 		"list_farmer_documents": "FarmerDocumentListResponse",
 		"download": "AttachmentDownloadResponse",
 		"view": None,  # Binary stream
-		"delete": "DeleteAttachmentResponse",
 		"list_requests": "ChangeRequestListResponse",
 		"get_request": "ChangeRequestResponse",
 		"decide": "GrievanceChangeResponse",

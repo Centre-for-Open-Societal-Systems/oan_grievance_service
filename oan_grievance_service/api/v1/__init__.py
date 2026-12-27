@@ -37,7 +37,6 @@ Endpoints
     v1.attachment.submit_document   upload evidence (POST /api/v1/grievances/<g>/attachments)
     v1.attachment.get_attachments   list evidence with scan verdicts (GET /api/v1/grievances/<g>/attachments)
     v1.attachment.download          a clean file's URL (GET /api/v1/attachments/<id>/download)
-    v1.attachment.delete            remove evidence from an open case (DELETE /api/v1/attachments/<id>)
 """
 
 VERSION = "v1"
