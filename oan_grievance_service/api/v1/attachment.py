@@ -158,7 +158,7 @@ from oan_grievance_service.grievance_management.doctype.grievance_attachment.gri
 	SCAN_PENDING,
 	upload_limits,
 )
-from oan_grievance_service.services import audit, farmer_documents, scanning, sla, storage
+from oan_grievance_service.services import audit, farmer_documents, scanning, storage
 from oan_grievance_service.services import constants as C
 
 route = prefixed("/api/v1/attachments")
@@ -778,33 +778,6 @@ def _servable(attachment: str):
 			title=_("Attachment Withheld"),
 		)
 	return doc
-
-
-@route("/<attachment_id>", methods=("DELETE", "POST"), summary="Delete an attachment", tier="citizen-intake")
-@handle_api_errors
-@require_permission("Grievance", "write")
-def delete(attachment_id: str | None = None, attachment: str | None = None):
-	"""Remove an attachment the submitter added by mistake.
-
-	Only while the case is still open: once it is resolved or closed, the evidence
-	is part of what the decision rested on and removing it would rewrite the record
-	after the fact.
-	"""
-	doc = frappe.get_doc("Grievance Attachment", attachment_id or attachment)
-	case = _case_for_write(doc.grievance)
-
-	if sla.sla_category_of(case.workflow_state) == sla.STOPPED:
-		frappe.throw(
-			_("Evidence cannot be removed once the grievance is {0}.").format(case.status),
-			title=_("Case Is Closed"),
-		)
-
-	# The row's on_trash removes its File: one owner for the object, and the
-	# disk delete happens last, after everything that could still roll back.
-	frappe.delete_doc("Grievance Attachment", doc.name, force=True, ignore_permissions=True)
-	audit.record_access(audit.ACTION_DELETE_ATTACHMENT, grievance=case.name)
-
-	return success_response(data={"deleted": True}, message=_("Attachment removed"))
 
 
 # ---------------------------------------------------------------------------

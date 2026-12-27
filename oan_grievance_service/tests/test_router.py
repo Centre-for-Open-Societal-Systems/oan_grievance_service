@@ -1157,7 +1157,6 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 		self.assertIn("/v1/grievances/{ticket_number}/attachments", paths)
 		self.assertIn("/v1/attachments/{attachment_id}/download", paths)
 		self.assertIn("/v1/attachments/{attachment_id}/view", paths)
-		self.assertIn("/v1/attachments/{attachment_id}", paths)
 
 		view = paths["/v1/attachments/{attachment_id}/view"]["get"]
 		self.assertEqual(view["responses"]["200"]["content"]["*/*"]["schema"]["format"], "binary")

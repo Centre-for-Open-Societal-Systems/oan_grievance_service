@@ -272,7 +272,6 @@ class TestReviewOfficer(FrappeTestCase):
 				additional_days=2,
 				reason="Waiting for laboratory soil analysis results",
 			),
-			attachment.delete(attachment_id="none"),
 			submitter.unblock_submitter("none"),
 		)
 
