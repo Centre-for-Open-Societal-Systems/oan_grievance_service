@@ -350,16 +350,32 @@ def case_attachments(doc, *, include_internal: bool) -> list[dict]:
 	rows = frappe.get_all(
 		"Grievance Attachment",
 		filters={"grievance": doc.name},
-		fields=list(ATTACHMENT_FIELDS),
+		fields=[*ATTACHMENT_FIELDS, "checksum_sha256"],
 		order_by="creation asc",
 		ignore_permissions=True,
 	)
-	if include_internal:
-		return rows
-	internal_entries = set(
-		frappe.get_all("Grievance Timeline", filters={"grievance": doc.name, "is_internal": 1}, pluck="name")
-	)
-	return [row for row in rows if row.timeline_entry not in internal_entries]
+	if not include_internal:
+		internal_entries = set(
+			frappe.get_all(
+				"Grievance Timeline", filters={"grievance": doc.name, "is_internal": 1}, pluck="name"
+			)
+		)
+		rows = [row for row in rows if row.timeline_entry not in internal_entries]
+	return mark_duplicates(rows)
+
+
+def mark_duplicates(rows: list) -> list:
+	"""Set `duplicate_of` on each row to the earliest of `rows` holding the same content, else None.
+
+	`rows` come oldest first with their `checksum_sha256`, which is taken off again. Only the rows
+	passed in count, so a file the reader cannot see is never named.
+	"""
+	first = {}
+	for row in rows:
+		checksum = row.pop("checksum_sha256", None)
+		original = first.setdefault(checksum, row.name) if checksum else row.name
+		row.duplicate_of = original if original != row.name else None
+	return rows
 
 
 def attachments_by_entry(attachments) -> dict[str, list]:

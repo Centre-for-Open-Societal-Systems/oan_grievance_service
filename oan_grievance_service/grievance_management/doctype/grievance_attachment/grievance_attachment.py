@@ -152,11 +152,21 @@ class GrievanceAttachment(Document):
 			)
 
 	def on_trash(self):
-		"""The row owns its object: deleting the attachment deletes its stored object."""
+		"""Deleting an attachment deletes its stored object, unless another attachment points to it."""
 		if self.flags.keep_file:
 			return  # the caller removes the File once its own delete can no longer be refused
 		from oan_grievance_service.services import storage
 
+		# A repeat of the same content shares the object. Two Files may share a URL while each
+		# owns its row, so a File is matched by name; only S3 has the URL alone.
+		shared = {"file": self.file} if self.file else {"file_url": self.file_url}
+		other = frappe.db.get_value(
+			"Grievance Attachment", {**shared, "name": ("!=", self.name)}, "name", for_update=True
+		)
+		if other:
+			# Core removes the Files attached to a deleted row, so hand this one on first.
+			storage.link_stored_file(self.file, other)
+			return
 		storage.delete_stored_object(self.file, self.file_url)
 
 	def is_servable(self):

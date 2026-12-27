@@ -38,6 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from werkzeug.wrappers import Response
 
 from oan_grievance_service import permissions
+from oan_grievance_service.api.v1 import _case_view as case_view
 from oan_grievance_service.api.v1._schemas import FarmerId, Text, blank_to_none, refuse
 
 
@@ -256,9 +257,9 @@ def prepare_uploads(case_name: str | None, known_checksums=(), changes_status=Fa
 	Callers that also move the case run this before the move, so a bad file refuses
 	the whole request rather than leaving a move recorded without its evidence.
 
-	A file whose content (SHA-256, after the location strip) is already on the case, is in
-	`known_checksums` (files a form has validated but not filed yet), or comes twice in this
-	request is refused as a duplicate, whatever it is called.
+	A file whose content (SHA-256, after the location strip) is in `known_checksums` (files a
+	form has validated but not filed yet) or comes twice in this request is refused as a
+	duplicate, whatever it is called. Content already on the case is accepted.
 
 	`changes_status` marks files sent with a status change: they have an allowance of their own.
 	"""
@@ -271,11 +272,6 @@ def prepare_uploads(case_name: str | None, known_checksums=(), changes_status=Fa
 	check_upload_limits(count, size_bytes)
 	if not changes_status:
 		check_status_allowance(case_name, count, size_bytes)
-	on_case = (
-		set(frappe.get_all("Grievance Attachment", filters={"grievance": case_name}, pluck="checksum_sha256"))
-		if case_name
-		else set()
-	)
 	prepared = []
 	in_request = {}
 	for upload in uploads:
@@ -289,7 +285,7 @@ def prepare_uploads(case_name: str | None, known_checksums=(), changes_status=Fa
 				),
 				title=_("Same File Added Twice"),
 			)
-		if checksum in on_case or checksum in known:
+		if checksum in known:
 			frappe.throw(
 				_("{0} has already been attached to this grievance.").format(frappe.bold(upload.file_name)),
 				title=_("Duplicate File"),
@@ -309,14 +305,35 @@ def prepare_uploads(case_name: str | None, known_checksums=(), changes_status=Fa
 
 def store_uploads(case, prepared, timeline_entry=None, document_type=None) -> list[dict]:
 	"""Persist files from `prepare_uploads` against `case`, optionally on one timeline
-	entry, and queue their scans for after the commit."""
+	entry, and queue their scans for after the commit.
+
+	Content already on the case is not stored again: the new row points at the earlier row's
+	object, and its `duplicate_of` names the first attachment with that content."""
 	# Credited to whoever sent it: an officer's evidence on a response is not the submitter's.
 	submitter = None if permissions.is_staff() else case.submitter
 	results = []
 	attachment_names = []
 	for idx, item in enumerate(prepared):
-		stored = storage.store_attachment_bytes(
-			case.name, item["file_name"], item["content"], item["mime_type"]
+		# Locked so that a delete of the earlier row waits, then sees this one and keeps the object.
+		# Only a Pending or Clean row is sure to still hold it.
+		earlier = frappe.db.get_value(
+			"Grievance Attachment",
+			{
+				"grievance": case.name,
+				"checksum_sha256": item["checksum_sha256"],
+				"scan_status": ("in", [SCAN_PENDING, SCAN_CLEAN]),
+			},
+			["file", "file_url"],
+			as_dict=True,
+			order_by="creation asc",
+			for_update=True,
+		)
+		stored = (
+			storage.StoredObject(file=earlier.file, file_url=earlier.file_url, file_name=item["file_name"])
+			if earlier
+			else storage.store_attachment_bytes(
+				case.name, item["file_name"], item["content"], item["mime_type"]
+			)
 		)
 
 		doc_type = (
@@ -343,7 +360,8 @@ def store_uploads(case, prepared, timeline_entry=None, document_type=None) -> li
 			}
 		).insert(ignore_permissions=True)
 
-		storage.link_stored_file(stored.file, attachment.name)
+		if not earlier:
+			storage.link_stored_file(stored.file, attachment.name)
 
 		attachment_names.append(attachment.name)
 		results.append(
@@ -357,6 +375,12 @@ def store_uploads(case, prepared, timeline_entry=None, document_type=None) -> li
 				"timeline_entry": attachment.timeline_entry,
 			}
 		)
+
+	if results:
+		shown = case_view.case_attachments(case, include_internal=permissions.is_staff())
+		duplicate_of = {row.name: row.duplicate_of for row in shown}
+		for result in results:
+			result["duplicate_of"] = duplicate_of.get(result["attachment"])
 
 	scanning.enqueue_scan_attachments(attachment_names)
 	return results
@@ -414,7 +438,7 @@ def validate_uploads(
 	For a form to call as each file is attached, so a file that would be refused is refused
 	at once, not when the grievance or response is finally sent: wrong or disguised type, too
 	large, unreadable, password-protected or signed PDF, or a duplicate (by SHA-256) of a file
-	already on the case or among `attached_checksums`. The same checks run again when the
+	among `attached_checksums`. The same checks run again when the
 	files are sent for real. Returns each file's type, size and `checksum_sha256`.
 	"""
 	from oan_auth_service.api.utils import parse_multi_value
@@ -547,6 +571,7 @@ def get_attachments(ticket_number: str | None = None, grievance: str | None = No
 			"uploaded_by_user",
 			"uploaded_by_submitter",
 			"creation",
+			"checksum_sha256",
 		],
 		order_by="creation asc",
 		# has_permission now denies read on anything not yet Clean, which is what
@@ -556,7 +581,7 @@ def get_attachments(ticket_number: str | None = None, grievance: str | None = No
 		ignore_permissions=True,
 	)
 
-	return success_response(data=rows, message=_("Attachments fetched"))
+	return success_response(data=case_view.mark_duplicates(rows), message=_("Attachments fetched"))
 
 
 class FarmerDocumentsRequest(PageParams):

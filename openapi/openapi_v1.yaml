@@ -1984,7 +1984,7 @@ paths:
 
         large, unreadable, password-protected or signed PDF, or a duplicate (by SHA-256) of a file
 
-        already on the case or among `attached_checksums`. The same checks run again when the
+        among `attached_checksums`. The same checks run again when the
 
         files are sent for real. Returns each file''s type, size and `checksum_sha256`.'
       operationId: post_api_v1_attachments_validate
@@ -11143,6 +11143,10 @@ components:
           type: string
           nullable: true
           description: Timeline entry the file is attached to
+        duplicate_of:
+          type: string
+          nullable: true
+          description: Earlier attachment on the case with the same content, when this file repeats one
         creation:
           type: string
           format: date-time
