@@ -842,9 +842,9 @@ class TestGrievanceRESTRouter(FrappeTestCase):
 		self.assertEqual(res_reassign.status_code, 200, res_reassign.get_data(as_text=True))
 		reassign_data = json.loads(res_reassign.get_data(as_text=True))
 		self.assertEqual(reassign_data["status"], "success")
-		# 3. Assign case to start SLA clock, then Defer SLA endpoint
+		# 3. The reassignment assigned the Submitted case, which starts the SLA clock. Then Defer SLA.
 		doc_case = frappe.get_doc("Grievance", tn.normalize(ticket_number))
-		lifecycle.transition(doc_case, "Assign")
+		self.assertEqual(doc_case.workflow_state, "Assigned")
 
 		# Deferral with reason < 20 characters is refused
 		req_defer_short = make_test_request(
