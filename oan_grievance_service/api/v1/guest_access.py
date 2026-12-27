@@ -60,6 +60,7 @@ ATTACHMENT_FIELDS = (
 	"document_type",
 	"scan_status",
 	"creation",
+	"duplicate_of",
 )
 
 

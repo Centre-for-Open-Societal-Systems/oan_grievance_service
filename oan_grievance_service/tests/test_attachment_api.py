@@ -169,15 +169,14 @@ class TestUploadGate(AttachmentAPITestCase):
 class TestDuplicatesAreRefused(AttachmentAPITestCase):
 	"""STG-516: a second copy of a file is refused by its content (SHA-256), not its name."""
 
-	def test_the_same_file_twice_on_a_case_is_refused_whatever_its_name(self):
-		from oan_grievance_service.tests.test_category_assignment import _keep_transaction
-
-		self.assertEqual(self._send("receipt.jpg", _jpeg())["status"], "success")
-		with _keep_transaction():
-			result = self._send("another-name.jpg", _jpeg())
-		self.assertEqual(result["status"], "error")
-		self.assertIn("already been attached", result["message"])
-		self.assertEqual(frappe.db.count("Grievance Attachment", {"grievance": self.grievance.name}), 1)
+	def test_the_same_file_again_on_a_case_shares_the_stored_object(self):
+		first = self._send("receipt.jpg", _jpeg())["data"][0]
+		again = self._send("another-name.jpg", _jpeg())["data"][0]
+		self.assertIsNone(first["duplicate_of"])
+		self.assertEqual(again["duplicate_of"], first["attachment"])
+		rows = frappe.get_all("Grievance Attachment", {"grievance": self.grievance.name}, pluck="file")
+		self.assertEqual(len(rows), 2)
+		self.assertEqual(rows[0], rows[1])
 
 	def test_the_same_file_twice_in_one_upload_is_refused(self):
 		result = self._send_multiple([("a.jpg", _jpeg()), ("b.jpg", _jpeg())])
@@ -226,10 +225,10 @@ class TestValidateOnAttach(AttachmentAPITestCase):
 		self.assertEqual(result["status"], "error")
 		self.assertIn("already been attached", result["message"])
 
-	def test_a_file_already_on_the_case_is_refused(self):
+	def test_a_file_already_on_the_case_is_accepted(self):
 		self._send("receipt.jpg", _jpeg())
 		result = self._validate("copy.jpg", _jpeg(), grievance=self.grievance.name)
-		self.assertEqual(result["status"], "error")
+		self.assertEqual(result["status"], "success", result)
 
 
 class TestLocationMetadataIsStripped(AttachmentAPITestCase):

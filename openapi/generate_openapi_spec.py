@@ -857,6 +857,10 @@ data(
 			"scan_status": S(description="Antivirus scan status (Pending, Clean, Infected)"),
 			"document_type": S(nullable=True, description="Classification of document"),
 			"timeline_entry": S(nullable=True, description="Timeline entry the file is attached to"),
+			"duplicate_of": S(
+				nullable=True,
+				description="Earlier attachment on the case with the same content, when this file repeats one",
+			),
 			"creation": S(format="date-time", nullable=True),
 		},
 		required=["file_name", "mime_type", "size_bytes"],
