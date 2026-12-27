@@ -313,21 +313,23 @@ def store_uploads(case, prepared, timeline_entry=None, document_type=None) -> li
 	submitter = None if permissions.is_staff() else case.submitter
 	results = []
 	attachment_names = []
+	# Locked so that a delete of an earlier row waits, then sees the new one and keeps the object.
+	# Only a Pending or Clean row is sure to still hold it. Newest first, so the oldest row wins.
+	rows = frappe.db.get_values(
+		"Grievance Attachment",
+		{
+			"grievance": case.name,
+			"checksum_sha256": ("in", [item["checksum_sha256"] for item in prepared]),
+			"scan_status": ("in", [SCAN_PENDING, SCAN_CLEAN]),
+		},
+		["checksum_sha256", "file", "file_url"],
+		as_dict=True,
+		order_by="creation desc",
+		for_update=True,
+	)
+	on_case = {row.checksum_sha256: row for row in rows}
 	for idx, item in enumerate(prepared):
-		# Locked so that a delete of the earlier row waits, then sees this one and keeps the object.
-		# Only a Pending or Clean row is sure to still hold it.
-		earlier = frappe.db.get_value(
-			"Grievance Attachment",
-			{
-				"grievance": case.name,
-				"checksum_sha256": item["checksum_sha256"],
-				"scan_status": ("in", [SCAN_PENDING, SCAN_CLEAN]),
-			},
-			["file", "file_url"],
-			as_dict=True,
-			order_by="creation asc",
-			for_update=True,
-		)
+		earlier = on_case.get(item["checksum_sha256"])
 		stored = (
 			storage.StoredObject(file=earlier.file, file_url=earlier.file_url, file_name=item["file_name"])
 			if earlier
