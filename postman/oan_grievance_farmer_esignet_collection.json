@@ -972,40 +972,6 @@
               }
             }
           ]
-        },
-        {
-          "name": "4m. Delete the attachment",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{farmer_token}}"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/v1/attachments/{{attachment_id}}",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "v1",
-                "attachments",
-                "{{attachment_id}}"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is one of 200/204', function () { pm.expect([200, 204]).to.include(pm.response.code); });"
-                ]
-              }
-            }
-          ]
         }
       ]
     },

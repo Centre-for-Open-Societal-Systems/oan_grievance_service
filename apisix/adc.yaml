@@ -356,31 +356,6 @@ services:
         redis_host: redis
         redis_port: 6379
         allow_degradation: true
-  - name: oan-grievance-citizen-intake-bearer-delete
-    description: 'Citizen self-service operations: grievance lodging, tracking, replies, messaging, reopen.'
-    labels:
-      app: oan-grievance
-      tier: citizen-intake
-      auth: bearer
-    uris:
-    - /v1/attachments/:attachment_id
-    methods:
-    - DELETE
-    plugins:
-      limit-count:
-        rules:
-        - count: 60
-          time_window: 60
-          key: $remote_addr:min
-        - count: 1000
-          time_window: 3600
-          key: $remote_addr:hour
-        rejected_code: 429
-        show_limit_quota_header: true
-        policy: redis
-        redis_host: redis
-        redis_port: 6379
-        allow_degradation: true
   - name: oan-grievance-citizen-intake-bearer-get
     description: 'Citizen self-service operations: grievance lodging, tracking, replies, messaging, reopen.'
     labels:
@@ -445,7 +420,6 @@ services:
       auth: bearer
     uris:
     - /v1/attachments
-    - /v1/attachments/:attachment_id
     - /v1/attachments/validate
     - /v1/grievances
     - /v1/grievances/:ticket_number/action

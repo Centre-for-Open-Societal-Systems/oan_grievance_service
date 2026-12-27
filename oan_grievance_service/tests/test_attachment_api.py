@@ -455,15 +455,6 @@ class TestTheRowOwnsItsFile(AttachmentAPITestCase):
 		)
 		self.assertEqual(stored.file_url, frappe.db.get_value("Grievance Attachment", name, "file_url"))
 
-	def test_deleting_the_row_deletes_its_file(self):
-		name = self._send("mistake.jpg", _jpeg())["data"][0]["attachment"]
-		file_name = frappe.db.get_value("Grievance Attachment", name, "file")
-
-		attachment.delete(attachment=name)
-
-		self.assertFalse(frappe.db.exists("Grievance Attachment", name))
-		self.assertFalse(frappe.db.exists("File", file_name))
-
 	def test_the_object_is_read_through_the_link(self):
 		name = self._send("receipt.jpg", _jpeg())["data"][0]["attachment"]
 		file_name = frappe.db.get_value("Grievance Attachment", name, "file")
@@ -873,30 +864,6 @@ class TestLimits(AttachmentAPITestCase):
 		self.assertEqual(result["status"], "error")
 
 
-class TestDeletion(AttachmentAPITestCase):
-	def test_an_attachment_can_be_removed_while_the_case_is_open(self):
-		name = self._send("mistake.jpg", _jpeg())["data"][0]["attachment"]
-
-		result = attachment.delete(attachment=name)
-		self.assertEqual(result["status"], "success")
-		self.assertFalse(frappe.db.exists("Grievance Attachment", name))
-
-	def test_evidence_cannot_be_removed_once_the_case_is_closed(self):
-		"""It is part of what the decision rested on.
-
-		handle_api_errors rolls the request back before returning the envelope, so
-		the assertion is on the refusal rather than on the row outliving it.
-		"""
-		name = self._send("evidence.jpg", _jpeg())["data"][0]["attachment"]
-		frappe.db.set_value(
-			"Grievance", self.grievance.name, {"status": "Closed", "workflow_state": "Closed"}
-		)
-
-		result = attachment.delete(attachment=name)
-		self.assertEqual(result["status"], "error")
-		self.assertIn("Closed", result["message"])
-
-
 class TestGuestCannotUpload(AttachmentAPITestCase):
 	"""Uploads require authentication (Grievance Submitter, Officer, or Admin role)."""
 
@@ -908,23 +875,6 @@ class TestGuestCannotUpload(AttachmentAPITestCase):
 		frappe.local.request = _Request(_Upload("receipt.jpg", _jpeg()))
 		result = attachment.submit_documents(grievance=grievance.name)
 		self.assertEqual(result["status"], "error")
-
-
-class TestTheTrailSaysWhatHappened(AttachmentAPITestCase):
-	def test_a_deletion_is_recorded_as_a_deletion(self):
-		"""It was being written as view_attachment, which files the one event an
-		auditor is looking for among the thousands they are not."""
-		from oan_grievance_service.services import audit
-
-		name = self._send("mistake.jpg", _jpeg())["data"][0]["attachment"]
-		attachment.delete(attachment=name)
-
-		actions = frappe.get_all(
-			"Grievance Access Audit Event",
-			filters={"grievance": self.grievance.name},
-			pluck="action",
-		)
-		self.assertIn(audit.ACTION_DELETE_ATTACHMENT, actions)
 
 
 class TestMultiDocumentUpload(AttachmentAPITestCase):
