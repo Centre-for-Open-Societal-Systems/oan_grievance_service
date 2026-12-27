@@ -14,7 +14,7 @@ from oan_grievance_service.grievance_sla.doctype.grievance_deferral_policy.griev
 )
 from oan_grievance_service.services import classification, sla
 from oan_grievance_service.services import constants as C
-from oan_grievance_service.tests.fixtures import a_grievance, discard_grievance
+from oan_grievance_service.tests.fixtures import a_grievance, discard_grievance, stub_officer_desk
 from oan_grievance_service.tests.test_category_assignment import (
 	_category,
 	_department,
@@ -132,6 +132,7 @@ class TestSlaSettings(FrappeTestCase):
 		other = self._assign(department=self.other_department, sla_days=9)
 		self.assertTrue(other["auto_escalate"])
 
+	@stub_officer_desk()
 	def test_roles(self):
 		admin = _user("stg412-admin@example.com", "Selam Admin", role="Grievance Admin")
 		reviewer = _user("stg412-review@example.com", "Dawit Review", role="Grievance Review Officer")

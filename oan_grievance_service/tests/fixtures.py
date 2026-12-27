@@ -9,6 +9,7 @@ every test file is how fixtures drift, so it is built once here.
 """
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.utils import now_datetime
@@ -331,6 +332,12 @@ def a_role_level(level_order=1):
 		}
 	).insert(ignore_permissions=True)
 	return code
+
+
+def stub_officer_desk():
+	"""Admit every caller past the officer desk capability, for a test about what a staff
+	endpoint answers rather than about who holds a desk."""
+	return patch("oan_grievance_service.permissions.holds_officer_desk", new=lambda user: True)
 
 
 def a_desk(department, category, role_level, *officers):
