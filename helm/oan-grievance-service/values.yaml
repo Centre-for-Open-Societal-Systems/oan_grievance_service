@@ -331,7 +331,6 @@ siteSettingsJob:
 iamServices:
 - key: agent
   label: Agent
-  user_type: submitter
   enabled: 1
   sort_order: 20
   base_url: "https://staff-iam.{{ .Values.global.baseDomain }}"
@@ -343,7 +342,6 @@ iamServices:
 # `key`, and `staff` is the key of its Staff Login option.
 - key: staff
   label: Staff
-  user_type: staff
   enabled: 1
   sort_order: 25
   base_url: "https://staff-iam.{{ .Values.global.baseDomain }}"
@@ -365,7 +363,6 @@ iamServices:
   application: grievance-service
 - key: beneficiary
   label: National ID (eSignet)
-  user_type: submitter
   enabled: 1
   sort_order: 30
   base_url: "https://bene-iam.{{ .Values.global.baseDomain }}"
