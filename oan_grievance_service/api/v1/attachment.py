@@ -751,13 +751,23 @@ def download(attachment_id: str | None = None, attachment: str | None = None):
 
 
 def _servable(attachment: str):
-	"""The attachment row, after the case permission and the scan gate.
+	"""The attachment row, after the case permission, the internal-note rule and the scan gate.
+
+	A file on an internal entry answers anyone but staff as a missing one does.
 
 	The gate lives here rather than on the File row because this is the last
 	point at which the module can refuse before bytes or a URL leave it.
 	"""
 	doc = frappe.get_doc("Grievance Attachment", attachment)
-	_case_for_read(doc.grievance)
+	case = _case_for_read(doc.grievance)
+
+	if not permissions.is_staff() and not case_view.without_internal(case, [doc]):
+		audit.log_denied(audit.ACTION_VIEW_ATTACHMENT, grievance=doc.grievance)
+		# Word for word what `get_doc` says of an id that does not exist.
+		frappe.throw(
+			_("{0} {1} not found").format(_(doc.doctype), doc.name),
+			frappe.DoesNotExistError(doctype=doc.doctype),
+		)
 
 	if not doc.is_servable():
 		audit.log_denied(audit.ACTION_VIEW_ATTACHMENT, grievance=doc.grievance)
