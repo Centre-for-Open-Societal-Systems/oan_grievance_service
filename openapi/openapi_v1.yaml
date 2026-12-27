@@ -2111,6 +2111,9 @@ paths:
       description: 'List the evidence on a case, with each file''s scan verdict.
 
 
+        Files on an internal entry are listed for staff only, as in the timeline and detail views.
+
+
         Infected and pending files are listed rather than hidden. An officer needs to
 
         know something was submitted and what happened to it; silently omitting a row
@@ -2238,6 +2241,9 @@ paths:
       - Attachments
       summary: List a grievance's attachments
       description: 'List the evidence on a case, with each file''s scan verdict.
+
+
+        Files on an internal entry are listed for staff only, as in the timeline and detail views.
 
 
         Infected and pending files are listed rather than hidden. An officer needs to

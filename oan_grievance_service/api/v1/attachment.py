@@ -552,6 +552,8 @@ def submit_documents(
 def get_attachments(ticket_number: str | None = None, grievance: str | None = None):
 	"""List the evidence on a case, with each file's scan verdict.
 
+	Files on an internal entry are listed for staff only, as in the timeline and detail views.
+
 	Infected and pending files are listed rather than hidden. An officer needs to
 	know something was submitted and what happened to it; silently omitting a row
 	would make the case look like it had less evidence than it did.
@@ -582,6 +584,9 @@ def get_attachments(ticket_number: str | None = None, grievance: str | None = No
 		# The case-level check above is what authorises this read.
 		ignore_permissions=True,
 	)
+
+	if not permissions.is_staff():
+		rows = case_view.without_internal(case, rows)
 
 	return success_response(data=case_view.mark_duplicates(rows), message=_("Attachments fetched"))
 
