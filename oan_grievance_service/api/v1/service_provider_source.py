@@ -15,6 +15,7 @@ from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
+	require_capability,
 	require_permission,
 	success_response,
 	validate_request,
@@ -25,6 +26,7 @@ from oan_grievance_service.api.v1._schemas import Body, NonBlank
 from oan_grievance_service.grievance_masters.doctype.grievance_service_provider_source.grievance_service_provider_source import (
 	list_sources,
 )
+from oan_grievance_service.services import constants as C
 from oan_grievance_service.services.service_provider_sync import enqueue_sync
 
 route = prefixed("/api/v1/service-provider-sources")
@@ -85,6 +87,7 @@ def list_service_provider_sources(**kwargs):
 )
 @handle_api_errors
 @require_permission("Grievance Service Provider Source", "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(ServiceProviderSourceRef)
 @api_doc(
 	summary="Sync a service provider source",

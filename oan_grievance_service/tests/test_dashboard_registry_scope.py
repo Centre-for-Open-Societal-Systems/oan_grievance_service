@@ -19,7 +19,7 @@ from frappe.utils import getdate
 from oan_grievance_service.api.v1 import charts as charts_api
 from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import da_profile, dashboard, dashboard_rollup
-from oan_grievance_service.tests.fixtures import a_user_with_role
+from oan_grievance_service.tests.fixtures import a_user_with_role, stub_officer_desk
 from oan_grievance_service.tests.test_da_profile import (
 	REGISTRY_URL,
 	RegistryCase,
@@ -32,6 +32,7 @@ from oan_grievance_service.tests.test_dashboard_admin_level import AdminLevelFix
 LEVEL_CHART = "grvByAdminLevel"
 
 
+@stub_officer_desk()
 class TestChartsRegistryScope(RegistryCase, AdminLevelFixture):
 	"""Country > Region R > Zone Z > Woreda W1 (Kebele K1: 3 cases) and Woreda W2 (Kebele K2: 1)."""
 

@@ -225,3 +225,6 @@ PRIORITIES = (PRIORITY_URGENT,)
 # `level_name` of the areas a Kebele-level officer is seated at: the Kebele and anything below it.
 # A sensitive case never reaches an officer whose every seat is one of these.
 KEBELE_AND_BELOW_LEVELS = frozenset({"Kebele", "Village", "Ward"})
+
+# The capability that admits a user to the staff portal and its endpoints (`hooks.oan_auth_capabilities`).
+CAPABILITY_OFFICER_DESK = "grievance.officer_desk"
