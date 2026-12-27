@@ -328,6 +328,10 @@ def message_text(grievance, event_code: str, token: str | None = None, pin: str 
 		message = _(
 			"You can now view your grievance {0} online at {1} PIN: {2}. Do not share this message."
 		).format(ref, link, shown_pin)
+	elif event_code == C.EVENT_GUEST_ACCESS_ISSUED and getattr(grievance.flags, "reassignment", False):
+		message = _(
+			"Your grievance {0} has been reassigned. View it at {1} PIN: {2}. Do not share this message."
+		).format(ref, link, shown_pin)
 	else:
 		message = _("Grievance {0}. View it at {1} PIN: {2}. Do not share this message.").format(
 			ref, link, shown_pin

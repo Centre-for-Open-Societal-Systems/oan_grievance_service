@@ -631,3 +631,9 @@ def on_applied(grievance, request):
 			notifications.queue(grievance, C.EVENT_ASSIGNED_MANUAL, recipient_override=officer_row.new_value)
 	elif dept_row and dept_row.new_value:
 		notifications.queue(grievance, C.EVENT_ASSIGNED_MANUAL)
+
+	# A save that first makes the case sensitive already sends the submitter its one-time
+	# access link and PIN from Grievance.on_update. Do not stack a second message on that save.
+	before = grievance.get_doc_before_save()
+	if not (before and not before.is_sensitive and grievance.is_sensitive):
+		notifications.queue(grievance, C.EVENT_REASSIGNED_SUBMITTER)

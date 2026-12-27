@@ -394,7 +394,9 @@ class TestSensitiveNotifications(SensitiveFixture):
 		row = notifications.queue(case, self.a_notification(channel="Email"))[0]
 		self.assertEqual(row.message, self.masked(case))
 		sent = []
-		with patch.object(notifications.frappe, "sendmail", side_effect=lambda **kw: sent.append(kw)):
+		with patch.object(
+			notifications.frappe, "sendmail", side_effect=lambda **kw: sent.append(kw) or "queued"
+		):
 			result = notifications._send_email_row(row, case)
 		self.assertEqual(sent[0]["message"], self.revealed(case))
 		# The Communication shows on the case, to the officers who work it: masked.
