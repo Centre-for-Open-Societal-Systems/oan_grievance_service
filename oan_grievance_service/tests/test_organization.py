@@ -23,7 +23,7 @@ from oan_grievance_service.api.v1.organization import (
 )
 from oan_grievance_service.services import constants as C
 from oan_grievance_service.services import organization as service
-from oan_grievance_service.tests.fixtures import post_grievance
+from oan_grievance_service.tests.fixtures import post_grievance, stub_officer_desk
 from oan_grievance_service.tests.test_registration_submitter_fields import (
 	_register,
 	_user_for,
@@ -500,6 +500,7 @@ class TestPermissions(OrganizationTestCase):
 		self.assertEqual(set_organization_status(org, C.ORG_STATUS_ACTIVE)["code"], "PERMISSION_DENIED")
 		self.assertEqual(frappe.db.get_value(service.DOCTYPE, org, "workflow_state"), C.ORG_STATUS_IN_REVIEW)
 
+	@stub_officer_desk()
 	def test_queue_and_dossier_are_for_admins_and_reviewers(self):
 		org = self.register()["data"]["name"]
 		for user in (self.admin, self.reviewer):

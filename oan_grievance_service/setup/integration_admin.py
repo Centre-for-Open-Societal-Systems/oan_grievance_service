@@ -71,12 +71,14 @@ def _grant(doctype):
 
 def _rule(doctype, role, permlevel, ptypes):
 	"""Grant read, plus `ptypes`, to `role` at `permlevel`."""
-	if not frappe.db.exists(
-		"Custom DocPerm", {"parent": doctype, "role": role, "permlevel": permlevel, "if_owner": 0}
-	):
+	rule = {"parent": doctype, "role": role, "permlevel": permlevel, "if_owner": 0}
+	if not frappe.db.exists("Custom DocPerm", rule):
 		add_permission(doctype, role, permlevel)
+	# Write only what is missing. A deploy runs `migrate` and `sync` at the same time, and saving a rule
+	# that is already right still bumps `modified`, which fails the other process's save.
 	for ptype in ptypes:
-		update_permission_property(doctype, role, permlevel, ptype, 1)
+		if not frappe.db.get_value("Custom DocPerm", rule, ptype):
+			update_permission_property(doctype, role, permlevel, ptype, 1)
 
 
 def sync() -> str:

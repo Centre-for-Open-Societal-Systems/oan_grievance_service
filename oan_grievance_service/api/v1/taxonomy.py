@@ -25,6 +25,7 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	page_meta,
+	require_capability,
 	require_permission,
 	success_response,
 	validate_request,
@@ -306,6 +307,7 @@ def get_service_category(category: str, **kwargs):
 @route("/service-categories", methods=("POST",), summary="Create a service category", tier="officer-core")
 @handle_api_errors
 @require_permission(CATEGORY, "create")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(CreateServiceCategory)
 @api_doc(
 	summary="Create a service category",
@@ -369,6 +371,7 @@ def create_service_category(
 )
 @handle_api_errors
 @require_permission(CATEGORY, "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(UpdateServiceCategory, exclude_unset=True)
 @api_doc(
 	summary="Update a service category",
@@ -412,6 +415,7 @@ def update_service_category(category: str, **kwargs):
 )
 @handle_api_errors
 @require_permission(CATEGORY, "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(CategoryRef)
 @api_doc(
 	summary="Deactivate a service category",
@@ -582,6 +586,7 @@ def get_grievance_type(grievance_type: str, **kwargs):
 @route("/grievance-types", methods=("POST",), summary="Create a grievance type", tier="officer-core")
 @handle_api_errors
 @require_permission(TYPE, "create")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(CreateGrievanceType)
 @api_doc(
 	summary="Create a grievance type",
@@ -638,6 +643,7 @@ def create_grievance_type(
 )
 @handle_api_errors
 @require_permission(TYPE, "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(UpdateGrievanceType, exclude_unset=True)
 @api_doc(
 	summary="Update a grievance type",
@@ -671,6 +677,7 @@ def update_grievance_type(grievance_type: str, **kwargs):
 )
 @handle_api_errors
 @require_permission(TYPE, "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(TypeRef)
 @api_doc(
 	summary="Deactivate a grievance type",

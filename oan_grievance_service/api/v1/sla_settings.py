@@ -20,6 +20,7 @@ from oan_auth_service.api.router import prefixed
 from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
+	require_capability,
 	require_permission,
 	success_response,
 	to_tz_aware_iso,
@@ -33,6 +34,7 @@ from oan_grievance_service.grievance_sla.doctype.grievance_deferral_policy.griev
 	max_deferral_days,
 	requires_supervisor_approval,
 )
+from oan_grievance_service.services import constants as C
 
 route = prefixed("/api/v1")
 
@@ -84,6 +86,7 @@ def _policy_data() -> dict:
 @route("/sla-policy", methods=("GET",), summary="Get the global SLA policy", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance Deferral Policy", "report")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @api_doc(
 	summary="Get the global SLA policy",
 	description="The installation-wide SLA settings: the most days one deferral may add, and whether a "
@@ -104,6 +107,7 @@ def get_global_policy(**kwargs):
 @route("/sla-policy", methods=("PATCH",), summary="Update the global SLA policy", tier="officer-core")
 @handle_api_errors
 @require_permission("Grievance Deferral Policy", "write")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(UpdateGlobalSlaPolicy, exclude_unset=True)
 @api_doc(
 	summary="Update the global SLA policy",

@@ -24,7 +24,7 @@ from oan_grievance_service.api.v1.taxonomy import (
 )
 from oan_grievance_service.services import classification
 from oan_grievance_service.services import constants as C
-from oan_grievance_service.tests.fixtures import a_user_with_role, an_administrative_area
+from oan_grievance_service.tests.fixtures import a_user_with_role, an_administrative_area, stub_officer_desk
 from oan_grievance_service.tests.test_category_assignment import _keep_transaction
 from oan_grievance_service.tests.test_classification import (
 	BASE_SLA_DAYS,
@@ -325,6 +325,7 @@ class TestSlaRulesApi(ApiFixture):
 		):
 			self.refused(call, "PERMISSION_DENIED")
 
+	@stub_officer_desk()
 	def test_a_review_officer_reads_but_does_not_write(self):
 		rule = self.create(**IRRIGATION)
 		frappe.set_user(a_user_with_role(C.ROLE_REVIEW_OFFICER, "slarules"))

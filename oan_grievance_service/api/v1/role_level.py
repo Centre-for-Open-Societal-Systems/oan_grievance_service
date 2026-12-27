@@ -17,6 +17,7 @@ from oan_auth_service.api.utils import (
 	api_doc,
 	handle_api_errors,
 	page_meta,
+	require_capability,
 	require_permission,
 	success_response,
 	validate_request,
@@ -24,6 +25,7 @@ from oan_auth_service.api.utils import (
 from pydantic import BaseModel, Field, field_validator
 
 from oan_grievance_service.api.v1._schemas import Body, NonBlank, blank_to_none
+from oan_grievance_service.services import constants as C
 
 DOCTYPE = "Grievance Role Level"
 
@@ -98,6 +100,7 @@ def _count(doctype: str, filters: dict, or_filters: list | None) -> int:
 @route("", methods=("GET",), summary="List grievance role levels", tier="officer-core")
 @handle_api_errors
 @require_permission(DOCTYPE, "read")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(ListRoleLevels)
 @api_doc(
 	summary="List grievance role levels",
@@ -165,6 +168,7 @@ def list_role_levels(
 @route("/<level_code>", methods=("GET",), summary="Get a grievance role level", tier="officer-core")
 @handle_api_errors
 @require_permission(DOCTYPE, "read")
+@require_capability(C.CAPABILITY_OFFICER_DESK)
 @validate_request(RoleLevelRef)
 @api_doc(
 	summary="Get a grievance role level",

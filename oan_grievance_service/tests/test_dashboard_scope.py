@@ -25,6 +25,7 @@ from oan_grievance_service.tests.fixtures import (
 	a_unique_department,
 	a_user_with_role,
 	discard_grievance,
+	stub_officer_desk,
 )
 
 
@@ -216,6 +217,7 @@ class TestOfficerChartScope(FrappeTestCase):
 			dashboard.get_chart("grvKpis", dashboard.Params(), admin=True, scope=())
 
 
+@stub_officer_desk()
 class TestOfficerAssignedCases(FrappeTestCase):
 	"""Below the top rung an officer reads what their case list shows: the cases assigned to
 	them and to the officers below them on their desks. Only the top rung also reads the whole desk.
@@ -408,6 +410,7 @@ class TestOfficerAssignedCases(FrappeTestCase):
 		self.assertGreaterEqual(self._total("Administrator"), 6)
 
 
+@stub_officer_desk()
 class TestOfficerChartErrors(FrappeTestCase):
 	"""Error paths. handle_api_errors rolls the transaction back on an error, so these live
 	apart from the fixtures TestOfficerChartScope builds in setUpClass."""

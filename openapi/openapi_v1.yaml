@@ -2793,6 +2793,8 @@ paths:
       - doctype: Grievance RBAC Assignment
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     post:
@@ -2848,6 +2850,8 @@ paths:
       - doctype: Grievance Settings
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -2913,6 +2917,8 @@ paths:
       - doctype: Grievance RBAC Assignment
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     patch:
@@ -2976,6 +2982,8 @@ paths:
       - doctype: Grievance Settings
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -3041,6 +3049,8 @@ paths:
       - doctype: Grievance Settings
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/change-requests:
@@ -3408,6 +3418,8 @@ paths:
       - doctype: Grievance
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/charts/grvKpis:
@@ -5403,6 +5415,8 @@ paths:
       - doctype: Notification
         permissions:
         - read
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/notification-templates/options:
@@ -5456,6 +5470,8 @@ paths:
       - doctype: Notification
         permissions:
         - read
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/notification-templates/placeholders:
@@ -5509,6 +5525,8 @@ paths:
       - doctype: Notification
         permissions:
         - read
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/notification-templates/{template}:
@@ -5568,6 +5586,8 @@ paths:
       - doctype: Notification
         permissions:
         - read
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     patch:
@@ -5626,6 +5646,8 @@ paths:
       - doctype: Notification
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -5769,6 +5791,8 @@ paths:
       - doctype: Grievance RBAC Assignment
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     post:
@@ -5834,6 +5858,8 @@ paths:
       - doctype: Grievance RBAC Assignment
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -5948,6 +5974,8 @@ paths:
       - doctype: Grievance RBAC Assignment
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/officers/status-counts:
@@ -6058,6 +6086,8 @@ paths:
       - doctype: Grievance RBAC Assignment
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/officers/{officer}:
@@ -6118,6 +6148,8 @@ paths:
       - doctype: Grievance RBAC Assignment
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     patch:
@@ -6182,6 +6214,8 @@ paths:
       - doctype: Grievance RBAC Assignment
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -6251,6 +6285,8 @@ paths:
       - doctype: Grievance Settings
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -6346,6 +6382,8 @@ paths:
       - doctype: Grievance RBAC Assignment
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/orgs:
@@ -6517,6 +6555,8 @@ paths:
       - doctype: Grievance Organization
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/orgs/me:
@@ -6689,6 +6729,8 @@ paths:
       - doctype: Grievance Organization
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/orgs/{org_id}/status:
@@ -6751,6 +6793,8 @@ paths:
       - doctype: Grievance Organization
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -6853,6 +6897,8 @@ paths:
       - doctype: Grievance Officer Position
         permissions:
         - read
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/response-templates:
@@ -6965,6 +7011,8 @@ paths:
       - doctype: Grievance Response Template
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     post:
@@ -7016,6 +7064,8 @@ paths:
       - doctype: Grievance Response Template
         permissions:
         - create
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -7081,6 +7131,8 @@ paths:
       - doctype: Grievance Response Template
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     patch:
@@ -7139,6 +7191,8 @@ paths:
       - doctype: Grievance Response Template
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -7203,6 +7257,8 @@ paths:
       - doctype: Grievance Response Template
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/role-levels:
@@ -7291,6 +7347,8 @@ paths:
       - doctype: Grievance Role Level
         permissions:
         - read
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/role-levels/{level_code}:
@@ -7351,6 +7409,8 @@ paths:
       - doctype: Grievance Role Level
         permissions:
         - read
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/service-providers:
@@ -7627,6 +7687,8 @@ paths:
       - doctype: Grievance Service Provider Source
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/sla-rules:
@@ -7750,6 +7812,8 @@ paths:
       - doctype: Grievance SLA Rule
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     post:
@@ -7815,6 +7879,8 @@ paths:
       - doctype: Grievance SLA Rule
         permissions:
         - create
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -7943,6 +8009,8 @@ paths:
       - doctype: Grievance SLA Rule
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/sla-rules/clusters/{rule_id}:
@@ -8021,6 +8089,8 @@ paths:
       - doctype: Grievance SLA Rule
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -8090,6 +8160,8 @@ paths:
       - doctype: Grievance SLA Rule
         permissions:
         - delete
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/sla-rules/{rule_id}:
@@ -8149,6 +8221,8 @@ paths:
       - doctype: Grievance SLA Rule
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     patch:
@@ -8220,6 +8294,8 @@ paths:
       - doctype: Grievance SLA Rule
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -8286,6 +8362,8 @@ paths:
       - doctype: Grievance SLA Rule
         permissions:
         - delete
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/sla-policy:
@@ -8341,6 +8419,8 @@ paths:
       - doctype: Grievance Deferral Policy
         permissions:
         - report
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
     patch:
@@ -8393,6 +8473,8 @@ paths:
       - doctype: Grievance Deferral Policy
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -8667,6 +8749,8 @@ paths:
       - doctype: Grievance Change Request
         permissions:
         - create
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/submitters/{profile_id}/block:
@@ -8726,6 +8810,8 @@ paths:
       - doctype: Grievance Change Request
         permissions:
         - create
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -8991,6 +9077,8 @@ paths:
       - doctype: Grievance Service Category
         permissions:
         - create
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -9120,6 +9208,8 @@ paths:
       - doctype: Grievance Service Category
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -9187,6 +9277,8 @@ paths:
       - doctype: Grievance Service Category
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/grievance-types:
@@ -9331,6 +9423,8 @@ paths:
       - doctype: Grievance Type
         permissions:
         - create
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -9456,6 +9550,8 @@ paths:
       - doctype: Grievance Type
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
       requestBody:
@@ -9521,6 +9617,8 @@ paths:
       - doctype: Grievance Type
         permissions:
         - write
+      x-required-capabilities:
+      - grievance.officer_desk
       security:
       - BearerAuth: []
   /api/v1/webhooks/ivr/grievances:

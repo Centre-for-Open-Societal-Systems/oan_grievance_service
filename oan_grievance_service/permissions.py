@@ -186,6 +186,18 @@ def is_kebele_level_officer(user=None) -> bool:
 	return all(level_of.get(area) in KEBELE_AND_BELOW_LEVELS for area in areas)
 
 
+def holds_officer_desk(user) -> bool:
+	"""Whether `user` sits on a live officer desk, or may edit the escalation chain.
+
+	The `grievance.officer_desk` capability. A desk is an active officer row on an active desk
+	within its effective dates, a Review Officer's and an officer's on leave included. Whoever
+	may write Grievance Role Level administers desks and needs none of their own.
+	"""
+	return bool(active_scopes(user)) or bool(
+		frappe.has_permission("Grievance Role Level", "write", user=user)
+	)
+
+
 def can_take_case(user, sensitive=False) -> bool:
 	"""Whether `user` may be handed a case now: enabled, not on leave, and, for a sensitive
 	case, not a Kebele-level officer.
@@ -457,6 +469,35 @@ def _moved_by(grievance, user) -> bool:
 	)
 
 
+def is_case_filer(user, doc) -> bool:
+	"""Whether the case is `user`'s own: they are its submitter, or they filed it.
+
+	A sensitive case is reached through the submitter's own profile, or by the account that
+	filed it for itself. Whoever filed it on someone's behalf does not keep access.
+	"""
+	owner = doc.get("owner")
+	submitter = doc.get("submitter")
+	assisted = doc.get("assisted_by_officer")
+	sensitive = bool(doc.get("is_sensitive"))
+	owns = (bool(submitter) and submitter in profiles_of(user)) or (
+		bool(owner) and owner == user and not (sensitive and assisted)
+	)
+	return owns or (assisted == user and not sensitive)
+
+
+def can_act_as_submitter(user, doc) -> bool:
+	"""Whether `user` may take the submitter's own moves on `doc`.
+
+	The case's filer (`is_case_filer`) may. So may an administrator, and whoever may edit the
+	escalation chain (write on Grievance Role Level). Overseeing a case is not enough.
+	"""
+	return (
+		is_unrestricted(user)
+		or frappe.has_permission("Grievance Role Level", "write", user=user)
+		or is_case_filer(user, doc)
+	)
+
+
 def has_grievance_permission(doc, ptype="read", user=None):
 	"""Per-document check. Mirrors the list conditions for a single record."""
 	user = user or frappe.session.user
@@ -473,16 +514,7 @@ def has_grievance_permission(doc, ptype="read", user=None):
 			return True
 
 	if roles & SUBMITTER_ROLES:
-		owner = doc.get("owner")
-		submitter = doc.get("submitter")
-		assisted = doc.get("assisted_by_officer")
-		# A sensitive case is reached through the submitter's own profile, or by the account that
-		# filed it for itself. Whoever filed it on someone's behalf does not keep access.
-		sensitive = bool(doc.get("is_sensitive"))
-		owns = (bool(submitter) and submitter in profiles_of(user)) or (
-			bool(owner) and owner == user and not (sensitive and assisted)
-		)
-		if owns or (assisted == user and not sensitive):
+		if is_case_filer(user, doc):
 			if ptype == "read":
 				return True
 			from oan_grievance_service.services.sla import terminal_states
