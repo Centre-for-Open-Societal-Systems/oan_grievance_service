@@ -57,6 +57,12 @@ def list_documents(
 	):
 		if clause:
 			conditions.append(clause)
+	if not permissions.is_staff(user):
+		# As the timeline and detail views: files on an internal entry are for staff only.
+		conditions.append(
+			"not exists (select 1 from `tabGrievance Timeline` entry "
+			"where entry.name = att.timeline_entry and entry.is_internal = 1)"
+		)
 	if document_type:
 		conditions.append("att.document_type = %(document_type)s")
 		values["document_type"] = document_type

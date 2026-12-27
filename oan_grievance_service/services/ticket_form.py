@@ -145,9 +145,14 @@ class _Source:
 				"size_bytes",
 				"scan_status",
 				"creation",
+				"timeline_entry",
 			],
 			order_by="creation asc, name asc",
 		)
+		if not self.staff:
+			from oan_grievance_service.api.v1._case_view import without_internal
+
+			self.attachments = without_internal(doc, self.attachments)
 
 		self.feedback = _read(
 			"Grievance Feedback",
