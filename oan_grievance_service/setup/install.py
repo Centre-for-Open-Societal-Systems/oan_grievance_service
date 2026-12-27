@@ -656,6 +656,15 @@ NOTIFICATION_EVENTS = [
 		"A reassignment has been requested on grievance {0} and needs approval.",
 		("doc.ticket_number",),
 	),
+	(
+		C.EVENT_REASSIGNED_SUBMITTER,
+		"Grievance Reassigned (Submitter)",
+		"Submitter",
+		("SMS", "Email"),
+		"Reassignment applied",
+		"Your grievance {0} has been reassigned. Please continue using your existing grievance access link, if you have one.",
+		("doc.ticket_number",),
+	),
 ]
 
 

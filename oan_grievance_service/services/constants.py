@@ -98,6 +98,7 @@ EVENT_SLA_AT_RISK = "sla_at_risk_report"
 EVENT_SLA_BREACH = "sla_breached"
 EVENT_MANUAL_ESCALATION = "manual_escalation"
 EVENT_REASSIGNMENT_REQUESTED = "reassignment_requested"
+EVENT_REASSIGNED_SUBMITTER = "grievance_reassigned_submitter"
 EVENT_ANONYMITY_DISCLOSURE_REQUESTED = "anonymity_disclosure_requested"
 EVENT_DEADLINE_EXTENDED = "deadline_extended"
 # An officer referred the case to an office outside the grievance service (Routing Matrix

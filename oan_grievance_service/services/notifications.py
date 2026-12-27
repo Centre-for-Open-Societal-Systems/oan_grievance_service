@@ -818,6 +818,13 @@ def queue(
 				from oan_grievance_service.services import guest_access
 
 				message, subject = guest_access.message_text(grievance, event_code)
+			elif event_code == C.EVENT_REASSIGNED_SUBMITTER and to_submitter:
+				# Keep the submitter's notice safe for sensitive cases: no officer, office,
+				# category or other detail that may be hidden from the farmer view.
+				message = _(
+					"Your grievance {0} has been reassigned. Please continue using your existing grievance access link, if you have one."
+				).format(_shown_ticket(grievance))
+				subject = _("Grievance {0}").format(_shown_ticket(grievance))
 			elif sensitive and to_submitter:
 				# Never the template: it may name the officer, the office, the category or the
 				# deadline. A sensitive case tells its submitter the reference and PIN, nothing else.
@@ -975,7 +982,7 @@ def _send_email_row(row, grievance):
 	).get("name")
 
 	# The Communication shows on the case, so it keeps the masked text; only the mail carries the PIN.
-	frappe.sendmail(
+	email_queue = frappe.sendmail(
 		recipients=[address],
 		subject=row.subject or f"Grievance {_shown_ticket(grievance)}",
 		message=_outbound_message(row, grievance),
@@ -986,6 +993,8 @@ def _send_email_row(row, grievance):
 		# scheduler interval for the Email Queue flush; everything else keeps the queue's pacing.
 		delayed=row.event != C.EVENT_SUBMISSION_RECEIVED,
 	)
+	if not email_queue:
+		raise ValueError("Frappe did not create an Email Queue row; the recipient may be unsubscribed.")
 	return {"communication": communication}
 
 
