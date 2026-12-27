@@ -1869,7 +1869,7 @@ paths:
 
         large, unreadable, password-protected or signed PDF, or a duplicate (by SHA-256) of a file
 
-        already on the case or among `attached_checksums`. The same checks run again when the
+        among `attached_checksums`. The same checks run again when the
 
         files are sent for real. Returns each file''s type, size and `checksum_sha256`.'
       operationId: post_api_v1_attachments_validate
@@ -1982,6 +1982,9 @@ paths:
       - Attachments
       summary: List attachments for a grievance
       description: 'List the evidence on a case, with each file''s scan verdict.
+
+
+        Files on an internal entry are listed for staff only, as in the timeline and detail views.
 
 
         Infected and pending files are listed rather than hidden. An officer needs to
@@ -2100,6 +2103,9 @@ paths:
       - Attachments
       summary: List a grievance's attachments
       description: 'List the evidence on a case, with each file''s scan verdict.
+
+
+        Files on an internal entry are listed for staff only, as in the timeline and detail views.
 
 
         Infected and pending files are listed rather than hidden. An officer needs to
@@ -10389,6 +10395,10 @@ components:
           type: string
           nullable: true
           description: Timeline entry the file is attached to
+        duplicate_of:
+          type: string
+          nullable: true
+          description: Earlier attachment on the case with the same content, when this file repeats one
         creation:
           type: string
           format: date-time
