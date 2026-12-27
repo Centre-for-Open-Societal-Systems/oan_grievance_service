@@ -355,13 +355,16 @@ def case_attachments(doc, *, include_internal: bool) -> list[dict]:
 		ignore_permissions=True,
 	)
 	if not include_internal:
-		internal_entries = set(
-			frappe.get_all(
-				"Grievance Timeline", filters={"grievance": doc.name, "is_internal": 1}, pluck="name"
-			)
-		)
-		rows = [row for row in rows if row.timeline_entry not in internal_entries]
+		rows = without_internal(doc, rows)
 	return mark_duplicates(rows)
+
+
+def without_internal(doc, rows: list) -> list:
+	"""`rows` of the case's attachments, less those on an internal entry."""
+	internal_entries = set(
+		frappe.get_all("Grievance Timeline", filters={"grievance": doc.name, "is_internal": 1}, pluck="name")
+	)
+	return [row for row in rows if row.timeline_entry not in internal_entries]
 
 
 def mark_duplicates(rows: list) -> list:
