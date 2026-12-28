@@ -412,6 +412,7 @@ def case_summary(doc, area_hierarchy=None) -> dict:
 	return {
 		"ticket_number": tn.display(doc.ticket_number),
 		"status": case_status(doc),
+		"duplicate_of": tn.display(doc.duplicate_of) if doc.duplicate_of else None,
 		"description": doc.description,
 		"desired_outcome": doc.desired_outcome,
 		"service_category": doc.service_category,

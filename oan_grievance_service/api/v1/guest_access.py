@@ -30,6 +30,7 @@ MAX_ENTRIES = 500
 CASE_FIELDS = (
 	"ticket_number",
 	"status",
+	"duplicate_of",
 	"description",
 	"desired_outcome",
 	"service_category",
