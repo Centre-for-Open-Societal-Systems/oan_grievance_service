@@ -807,10 +807,16 @@ class TestAskBeforeFiling(FrappeTestCase):
 		)
 
 	def test_skip_duplicate_check_bypasses_prompt_and_flagging_while_routing_runs(self):
+		from oan_grievance_service.api.v1 import attachment
 		from oan_grievance_service.services import routing
 
 		self._file()
+		audio_upload = [
+			{"file_name": "note.ogg", "content": b"ogg", "mime_type": "audio/ogg", "size_bytes": 3}
+		]
 		with (
+			patch.object(attachment, "prepare_uploads", return_value=audio_upload),
+			patch.object(attachment, "store_uploads", return_value=[]),
 			patch.object(duplicates, "enqueue_flagging") as mock_flag,
 			patch.object(routing, "enqueue_routing") as mock_route,
 		):
