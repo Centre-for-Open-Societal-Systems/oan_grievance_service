@@ -440,6 +440,16 @@ data(
 			"is_escalated": I(enum=[0, 1]),
 			"escalated": B(nullable=True),
 			"is_anonymous": B(nullable=True),
+			"duplicate_of": S(
+				example="3-001-002A-0",
+				nullable=True,
+				description="Main ticket reference (formatted ticket number) once confirmed as a duplicate",
+			),
+			"possible_duplicate_of": S(
+				example="3-001-002A-0",
+				nullable=True,
+				description="Best pending possible duplicate ticket reference (formatted ticket number); staff only",
+			),
 			"confirmation_deadline": S(format="date-time", nullable=True),
 			"can_act": B(
 				description="Whether the caller may act on the case now: the submitter while a reply or confirmation is owed, the assigned officer (or their supervisor) otherwise"
@@ -677,6 +687,12 @@ data(
 				}
 			),
 			"submitter": REF("TimelineSubmitterDetail"),
+			"duplicate_of": S(
+				example="3-001-002A-0",
+				nullable=True,
+				description="Main ticket reference (formatted ticket number) once confirmed as a duplicate",
+			),
+			"possible_duplicate": {**REF("PossibleDuplicateInfo"), "nullable": True},
 			"timeline": ARR(REF("TimelineEventItem")),
 		},
 		required=["ticket_number", "status", "timeline"],
@@ -1043,6 +1059,31 @@ data(
 )
 
 data(
+	"PossibleDuplicateInfo",
+	OBJ(
+		{
+			"ticket_number": S(
+				example="3-001-002A-0",
+				description="Formatted reference of the earlier grievance this case may duplicate",
+			),
+			"match_level": S(enum=["High", "Medium"], nullable=True),
+			"can_review": B(description="Whether the current officer can confirm or dismiss the flag"),
+			"status": S(
+				nullable=True, description="Main ticket status; omitted when unreadable by the officer"
+			),
+			"service_category": S(nullable=True),
+			"grievance_type": S(nullable=True),
+			"description": S(nullable=True),
+			"same_submitter": B(nullable=True),
+			"same_category": B(nullable=True),
+			"same_type": B(nullable=True),
+		},
+		required=["ticket_number", "can_review"],
+		description="Best pending duplicate match awaiting officer review (staff only)",
+	),
+)
+
+data(
 	"GrievanceCurrentState",
 	OBJ(
 		{
@@ -1054,6 +1095,12 @@ data(
 			"updated_at": S(format="date-time", nullable=True),
 			"available_actions": ARR(REF("AvailableActionItem")),
 			"can_request_more_info": B(description="Whether the submitter can be contacted"),
+			"duplicate_of": S(
+				example="3-001-002A-0",
+				nullable=True,
+				description="Main ticket reference (formatted ticket number) once confirmed as a duplicate",
+			),
+			"possible_duplicate": {**REF("PossibleDuplicateInfo"), "nullable": True},
 		},
 		required=["status", "escalated", "available_actions", "can_request_more_info"],
 		description="Current case workflow status and permitted next actions",
