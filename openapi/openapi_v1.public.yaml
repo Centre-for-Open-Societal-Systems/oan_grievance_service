@@ -9557,6 +9557,17 @@ components:
         is_anonymous:
           type: boolean
           nullable: true
+        duplicate_of:
+          type: string
+          example: 3-001-002A-0
+          nullable: true
+          description: Main ticket reference (formatted ticket number) once confirmed as a duplicate
+        possible_duplicate_of:
+          type: string
+          example: 3-001-002A-0
+          nullable: true
+          description: Best pending possible duplicate ticket reference (formatted ticket number); staff
+            only
         confirmation_deadline:
           type: string
           format: date-time
@@ -9960,6 +9971,14 @@ components:
               nullable: true
         submitter:
           $ref: '#/components/schemas/TimelineSubmitterDetail'
+        duplicate_of:
+          type: string
+          example: 3-001-002A-0
+          nullable: true
+          description: Main ticket reference (formatted ticket number) once confirmed as a duplicate
+        possible_duplicate:
+          $ref: '#/components/schemas/PossibleDuplicateInfo'
+          nullable: true
         timeline:
           type: array
           items:
@@ -10587,6 +10606,48 @@ components:
       - action
       - label
       - requires_reason
+    PossibleDuplicateInfo:
+      type: object
+      properties:
+        ticket_number:
+          type: string
+          example: 3-001-002A-0
+          description: Formatted reference of the earlier grievance this case may duplicate
+        match_level:
+          type: string
+          enum:
+          - High
+          - Medium
+          nullable: true
+        can_review:
+          type: boolean
+          description: Whether the current officer can confirm or dismiss the flag
+        status:
+          type: string
+          nullable: true
+          description: Main ticket status; omitted when unreadable by the officer
+        service_category:
+          type: string
+          nullable: true
+        grievance_type:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        same_submitter:
+          type: boolean
+          nullable: true
+        same_category:
+          type: boolean
+          nullable: true
+        same_type:
+          type: boolean
+          nullable: true
+      required:
+      - ticket_number
+      - can_review
+      description: Best pending duplicate match awaiting officer review (staff only)
     GrievanceCurrentState:
       type: object
       properties:
@@ -10619,6 +10680,14 @@ components:
         can_request_more_info:
           type: boolean
           description: Whether the submitter can be contacted
+        duplicate_of:
+          type: string
+          example: 3-001-002A-0
+          nullable: true
+          description: Main ticket reference (formatted ticket number) once confirmed as a duplicate
+        possible_duplicate:
+          $ref: '#/components/schemas/PossibleDuplicateInfo'
+          nullable: true
       required:
       - status
       - escalated
@@ -12263,7 +12332,8 @@ components:
           - type: string
           default: 0
           description: Send 1 (or true) to skip duplicate detection for this filing (both the pre-submit
-            prompt and background officer flagging); routing still runs
+            prompt and background officer flagging); routing still runs. Honoured only when the filing
+            includes at least one audio/* attachment (server-validated MIME type); otherwise ignored
         files:
           type: array
           items:
