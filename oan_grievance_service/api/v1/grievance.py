@@ -142,7 +142,9 @@ class SubmitGrievanceRequest(GrievanceSubmissionPayload):
 		0,
 		description=(
 			"Send 1 (or true) to skip duplicate detection for this filing "
-			"(both the pre-submit prompt and background officer flagging); routing still runs"
+			"(both the pre-submit prompt and background officer flagging); routing still runs. "
+			"Honoured only when the filing includes at least one audio/* attachment "
+			"(server-validated MIME type); otherwise ignored"
 		),
 	)
 
@@ -1272,7 +1274,11 @@ def submit(**kwargs):
 		)
 
 	validate_submission_payload(doc.as_dict())
-	skip_duplicate_check = bool(_parse_flag(kwargs.get("skip_duplicate_check")))
+	# Checked before the insert, so a bad file refuses the filing instead of leaving a
+	# case without its evidence, and so skip_duplicate_check can verify an audio upload.
+	prepared = prepare_uploads(None)
+	has_audio_attachment = any((item.get("mime_type") or "").startswith("audio/") for item in prepared)
+	skip_duplicate_check = bool(_parse_flag(kwargs.get("skip_duplicate_check"))) and has_audio_attachment
 	repeats = (
 		[]
 		if skip_duplicate_check
@@ -1285,9 +1291,6 @@ def submit(**kwargs):
 			code="POSSIBLE_DUPLICATE",
 			details={"possible_duplicates": repeats},
 		)
-	# Checked before the insert, so a bad file refuses the filing instead of leaving a
-	# case without its evidence.
-	prepared = prepare_uploads(None)
 	doc.insert(ignore_permissions=True)
 
 	submission = intake.record_submission(doc)
@@ -1340,6 +1343,7 @@ def _similar_recent_grievances(doc, confirmed):
 		or not duplicates.prompt_enabled()
 	):
 		return []
+	is_staff = permissions.is_staff(frappe.session.user)
 	return [
 		{
 			"ticket_number": tn.display(row["name"]),
@@ -1348,7 +1352,8 @@ def _similar_recent_grievances(doc, confirmed):
 			"grievance_type": row["grievance_type"],
 			"description": (row["description"] or "")[:200],
 			"submitted_on": to_tz_aware_iso(row["creation"]),
-			"match_level": row["match_level"],
+			# Duplicate score/match level is officer-only; omit it for farmers and DAs.
+			**({"match_level": row["match_level"]} if is_staff else {}),
 		}
 		for row in duplicates.likely_repeats(doc)
 	]

@@ -12331,7 +12331,8 @@ components:
           - type: string
           default: 0
           description: Send 1 (or true) to skip duplicate detection for this filing (both the pre-submit
-            prompt and background officer flagging); routing still runs
+            prompt and background officer flagging); routing still runs. Honoured only when the filing
+            includes at least one audio/* attachment (server-validated MIME type); otherwise ignored
         files:
           type: array
           items:
