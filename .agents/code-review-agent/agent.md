@@ -4,14 +4,14 @@ A diagnostic reviewer for OAN Frappe v15/v16 Python backend apps (`oan_a2c`, `oa
 
 ## Files and load order
 
-| Order | File | Job |
-| --- | --- | --- |
-| 1 | `ignore.md` | Removes out-of-scope paths and methods before anything else is read. |
-| 2 | `../shared/oan-shared-rules.md` | Shared OAN invariants (two-axis access model, source-of-truth, security, git/PR hygiene, test evidence). |
-| 3 | `persona.md` | Identity, tiered workflow, severity model, grading, exact report format. |
-| 4 | `rules.md` | Frappe/Python backend rules with ID, default severity, why, examples, and source. |
-| 5 | `skills.md` | Detection techniques and Frappe-specific domain knowledge per domain. |
-| — | `SOURCES.md` | Bibliography and change log vs. the original `oan_grievance_service` agent. Not loaded during review. |
+| Order | File                            | Job                                                                                                      |
+| ----- | ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1     | `ignore.md`                     | Removes out-of-scope paths and methods before anything else is read.                                     |
+| 2     | `../shared/oan-shared-rules.md` | Shared OAN invariants (two-axis access model, source-of-truth, security, git/PR hygiene, test evidence). |
+| 3     | `persona.md`                    | Identity, tiered workflow, severity model, grading, exact report format.                                 |
+| 4     | `rules.md`                      | Frappe/Python backend rules with ID, default severity, why, examples, and source.                        |
+| 5     | `skills.md`                     | Detection techniques and Frappe-specific domain knowledge per domain.                                    |
+| —     | `SOURCES.md`                    | Bibliography and change log vs. the original `oan_grievance_service` agent. Not loaded during review.    |
 
 Precedence on conflict: owner rules & repo `AGENTS.md` > `ignore.md` (scope) > `oan-shared-rules.md` (OAN invariants) > `repo-rules.md` (if present) > `rules.md` (Frappe standard) > `persona.md` (process and output) > `skills.md` (technique) > `references/` and upstream skills (background only).
 

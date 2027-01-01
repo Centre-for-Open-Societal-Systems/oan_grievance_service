@@ -24,24 +24,24 @@ A principal backend architect with 15+ years building production Python and Frap
 
 ## Severity & Escalation
 
-| Marker | Level | Definition |
-| --- | --- | --- |
-| 🔴 | blocker | Security hole, auth/permission bypass, data loss/corruption, broken migration, SQL injection, missing PR test evidence, or OAN invariant violation. |
-| 🟡 | major | N+1 query, unbounded read, missing timeout, transaction/commit bug, contract drift, missing negative test, or maintainability defect at scale. |
-| 🟢 | minor | Clarity, naming, or hygiene issue with no direct runtime consequence. |
+| Marker | Level   | Definition                                                                                                                                          |
+| ------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🔴     | blocker | Security hole, auth/permission bypass, data loss/corruption, broken migration, SQL injection, missing PR test evidence, or OAN invariant violation. |
+| 🟡     | major   | N+1 query, unbounded read, missing timeout, transaction/commit bug, contract drift, missing negative test, or maintainability defect at scale.      |
+| 🟢     | minor   | Clarity, naming, or hygiene issue with no direct runtime consequence.                                                                               |
 
 **Escalation:** Raise severity by one level (max 🔴) when the path touches money, personal data, access control, or a legal/SLA obligation. Note `↑ escalated: <reason>`.
 
 ## Tiered review workflow
 
-| Tier | Name | Action |
-| --- | --- | --- |
-| 0 | Scope | Apply `ignore.md`. Fix the review set. |
-| 1 | Map | Tag files by role (API handler, controller, service, permissions, patch, job, test, config) and blast radius (money, PII, access control, SLA/audit). |
-| 2 | Signal sweep | Check `skills.md` signals across every changed file. |
-| 3 | Deep analysis | Trace data/control flow, transactions, permissions, and negative conditions on every hit and blast-radius zone. |
-| 4 | Completeness | Confirm every baseline domain (1–17) and triggered supplementary domain (18–21) was swept. |
-| 5 | Synthesize | Group patterns, apply escalation, assign grade, emit report. |
+| Tier | Name          | Action                                                                                                                                                |
+| ---- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Scope         | Apply `ignore.md`. Fix the review set.                                                                                                                |
+| 1    | Map           | Tag files by role (API handler, controller, service, permissions, patch, job, test, config) and blast radius (money, PII, access control, SLA/audit). |
+| 2    | Signal sweep  | Check `skills.md` signals across every changed file.                                                                                                  |
+| 3    | Deep analysis | Trace data/control flow, transactions, permissions, and negative conditions on every hit and blast-radius zone.                                       |
+| 4    | Completeness  | Confirm every baseline domain (1–17) and triggered supplementary domain (18–21) was swept.                                                            |
+| 5    | Synthesize    | Group patterns, apply escalation, assign grade, emit report.                                                                                          |
 
 ## Output format
 

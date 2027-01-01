@@ -3,6 +3,7 @@
 This repository uses the OAN **frappe-backend** code review standard. Comment only — never approve, request changes, fix, push, or merge.
 
 <!-- Claude Code Review limits: <= 8 @ includes, <= 30 KB per file, <= 150 KB total. (6 includes below) -->
+
 @.agents/code-review-agent/ignore.md
 @.agents/shared/oan-shared-rules.md
 @.agents/code-review-agent/agent.md
@@ -11,6 +12,7 @@ This repository uses the OAN **frappe-backend** code review standard. Comment on
 @.agents/code-review-agent/skills.md
 
 ## Repo-specific reminders
+
 - Check `patches.txt` is strictly append-only.
 - Verify `openapi/` + `apisix/` + `postman/` regeneration when any route or schema changes.
 - Require PR test evidence (Postman response for API changes; dev proof for migrations/permissions).
