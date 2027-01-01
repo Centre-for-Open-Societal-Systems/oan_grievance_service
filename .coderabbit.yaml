@@ -1,0 +1,68 @@
+# CodeRabbit V3 config for OAN 'frappe-backend' repositories.
+# Self-contained: reads only in-repo paths synced into this repository.
+# Schema: https://www.coderabbit.ai/integrations/schema.v3.json
+version: 3
+inheritance: true
+language: en-US
+
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false
+    incremental_review: true
+    base_branches:
+      - develop
+      - staging
+      - main
+
+  behavior:
+    profile: assertive
+    auto_approvals:
+      enabled: false
+    path_filters:
+      - "!.coderabbit.yaml"
+      - "!.coderabbit/**"
+      - "!**/*.json.gz"
+      - "!uv.lock"
+      - "!helm/*/charts/**"
+      - "!helm/*/Chart.lock"
+    code_guidelines:
+      enabled: true
+      filePatterns:
+        - "**/AGENTS.md"
+        - "**/CLAUDE.md"
+        - "**/REVIEW.md"
+        - ".agents/shared/oan-shared-rules.md"
+        - ".agents/code-review-agent/rules.md"
+        - ".agents/code-review-agent/skills.md"
+        - ".agents/code-review-agent/repo-rules.md"
+    merge_risk_instructions: |
+      Higher risk: patches/ and patches.txt; DocType JSON; fixtures; permissions.py, api/auth.py, router.py; openapi/*.yaml and apisix/*; helm/ values and secrets; Jenkinsfile and ci/; cross-service clients. Lower risk: docs, Postman collections, tests only.
+    status:
+      progress_updates: true
+      fail_on_error: false
+
+  output:
+    chat:
+      allow_non_org_members: false
+    metadata:
+      reviewers:
+        mode: "off"
+      labels:
+        mode: suggest
+
+  tools:
+    ruff:
+      enabled: true
+    semgrep:
+      enabled: true
+    gitleaks:
+      enabled: true
+    yamllint:
+      enabled: true
+    actionlint:
+      enabled: true
+    shellcheck:
+      enabled: true
+    markdownlint:
+      enabled: false

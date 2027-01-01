@@ -178,3 +178,14 @@ npx skills add frappe/skills --skill frappe-app-dev --skill frappe-code-review
 ```
 
 Upstream skills are background reference only; this repo's own rules (and `oan_auth_service/docs/DEVELOPMENT_BEST_PRACTICES.md`) win whenever they disagree.
+
+---
+
+## 10. Code Review Rules
+
+This repository carries its own synced copy of the OAN **frappe-backend** code review standard.
+
+- Read `.agents/shared/oan-shared-rules.md` (OAN invariants: two-axis IAM user-type + backend-permission model, no hardcoded role or status names, source-of-truth rules, secrets/PII, git/PR hygiene, test evidence).
+- Read `.agents/code-review-agent/rules.md`, `.agents/code-review-agent/skills.md`, and `.agents/code-review-agent/ignore.md` (category rules, detection signals, and scope exclusions).
+- Enforce `.agents/code-review-agent/repo-rules.md` for `oan_grievance_service`-specific rules.
+- Comment only — never approve, fix, push, or merge unless asked.
