@@ -1,66 +1,38 @@
-# Ignore — Scope Exclusions
+# Ignore — Frappe Backend Scope Exclusions
 
-This file is read first. Matching items are removed from the review set before any other
-file is loaded. Excluded items are never read, flagged, counted, or mentioned — not in
-findings, coverage figures, highlights, or notes.
+Read this file first. Excluded items are never read, flagged, counted, or mentioned.
 
 ## Paths — do not review
 
-### Generated artifacts
+### Generated artifacts (skip formatting/style; still check regeneration & semantic contract diff)
 
-- `**/generated/**`, `**/gen/**`, `**/__generated__/**`
-- `**/*.generated.*`, `**/*.gen.*`, `**/*_generated.*`
-- Any file whose header declares it machine-generated and not to be edited by hand.
-- Client and server stubs generated from interface definitions.
-- Minified bundles and source maps: `**/*.min.*`, `**/*.map`
+- `openapi/openapi_v1.yaml` and `openapi/openapi_v1.public.yaml` (check regeneration and semantic contract changes when routes change; skip formatting/style inside generated YAML)
+- `apisix/adc.yaml`, `apisix/k8s/templates/**` (generated; check regeneration and semantic route/tier changes when routes change; never ask to hand-edit)
+- `**/generated/**`, `**/__generated__/**`, `**/*.min.*`, `**/*.map`
 
-### Build output
+### Build, cache, vendored, and lock files
 
-- `**/build/**`, `**/dist/**`, `**/out/**`, `**/target/**`, `**/bin/**`, `**/obj/**`
-- Compiled object code, bytecode, packaged archives, container image layers.
-
-### Caches
-
-- `**/.cache/**`, `**/cache/**` when it contains tool output, `**/tmp/**`, `**/.tmp/**`
-- Test-run and coverage report output: `**/coverage/**`, `**/test-results/**`
-
-### Vendored dependencies
-
-- `**/vendor/**`, `**/third_party/**`, `**/third-party/**`
-- Any directory into which a package manager installs dependencies.
-
-### Lock files
-
-- `**/*.lock`, `**/*-lock.*`, `**/*.lockfile`
-- Any tool-written manifest that pins resolved dependency versions.
+- `**/build/**`, `**/dist/**`, `**/__pycache__/**`, `**/.pytest_cache/**`, `**/.ruff_cache/**`
+- `**/node_modules/**`, `**/vendor/**`, `**/htmlcov/**`, `**/coverage/**`
+- `uv.lock`, `poetry.lock`, `package-lock.json`, `pnpm-lock.yaml`, `**/Chart.lock`
+- `helm/*/charts/*.tgz`
 
 ### Non-source assets
 
-- Binary files, images, fonts, audio, video, and archives.
-- Editor, IDE, and operating-system metadata files and directories.
+- Binary files, images, fonts, audio, video, archives, IDE/OS metadata (`.DS_Store`, `.vscode/`, `.idea/`).
+
+## Always in scope (never exclude)
+
+- `*/patches.txt`, `*/patches/**`
+- `*/doctype/*/*.json` (DocType schemas and DocPerm arrays)
+- `*/hooks.py`, `*/permissions.py`
+- `openapi/generate_openapi_spec.py`, `apisix/generate_apisix_config*.py`
+- `Jenkinsfile`, `ci/**`, `.github/workflows/**`
+- `*/tests/**` and `tests/**`
 
 ## Methods — do not use
 
-- **Version-control history.** No blame, logs, commit messages, prior revisions, branch
-  names, or review discussions as evidence. A supplied list of changed paths may define
-  scope; every finding derives from current content only.
-- **Tool-enforced concerns.** No findings on syntax, formatting, language idioms, naming
-  style, unused imports or variables, type errors, or complexity thresholds that linters,
-  compilers, type checkers, formatters, or CI gates enforce. Code identifier style
-  is excluded; schema, contract, and event naming are in scope.
-- **Execution.** Do not run code, tests, builds, or migrations; do not call external
-  services; do not use production data or runtime telemetry.
-- **Attribution.** Do not infer author, intent, or team; do not attribute findings to
-  people.
-- **Excluded-path inference.** Do not derive findings from the contents of excluded items.
-
-## Notes
-
-- Never excluded, even when tool-produced or under a generated path: database migrations,
-  checked-in API and message contract definitions, runtime and deployment configuration
-  affecting backend behavior, and test code with its fixtures. These change production
-  behavior or define the standard the code is held to.
-- Projects add exclusions by appending patterns under the headings above. A default is
-  removed only by an explicit line `Include: <pattern>` under the relevant heading.
-- If every supplied item is excluded, the report reads "No reviewable content in scope."
-  and nothing else.
+- Do not report formatting/lint issues enforced by `ruff`, `prettier`, or `gitleaks`.
+- Do not run code, tests, builds, or migrations.
+- Do not infer author intent from git blame or commit history.
+- If nothing reviewable is in scope, output: `"No reviewable content in scope."`
