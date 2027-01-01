@@ -166,3 +166,15 @@ ruff format oan_grievance_service/
   - Always use `git stash push -m "Agent undo" -- <file>` or `git reset --soft`.
   - Always run `gh repo sync` before git operations.
   - Never commit or push without explicit user confirmation.
+
+---
+
+## 9. Upstream Frappe Skills
+
+This repo does not vendor copies of [`frappe/skills`](https://github.com/frappe/skills). To install the current upstream skills locally:
+
+```bash
+npx skills add frappe/skills --skill frappe-app-dev --skill frappe-code-review
+```
+
+Upstream skills are background reference only; this repo's own rules (and `oan_auth_service/docs/DEVELOPMENT_BEST_PRACTICES.md`) win whenever they disagree.
